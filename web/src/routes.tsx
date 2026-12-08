@@ -1,0 +1,230 @@
+import { useState } from 'react';
+import { LuChevronLeft, LuHeart, LuSearch, LuStar } from 'react-icons/lu';
+import { api, type Page, type Route } from './api';
+import { RouteMap } from './map';
+import { MeetupFields, meetupBody } from './meetups';
+import { Empty, Failed, Field, Level, Loading, Pager, Stats, canOrganize, difficultyLabel, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
+
+const levels = (['FACIL', 'MEDIA', 'DIFICIL'] as const).map((d) => <option key={d} value={d}>{difficultyLabel(d)}</option>);
+
+/** Cuerpo de crear/editar ruta: números y coordenadas opcionales desde el formulario. */
+const numOpt = (s?: string) => (s && s.trim() !== '' ? Number(s) : undefined);
+const routeBody = (v: Record<string, string>) => ({
+  title: v.title,
+  description: v.description,
+  zone: v.zone,
+  distanceKm: Number(v.distanceKm),
+  elevationM: Number(v.elevationM),
+  durationMin: Number(v.durationMin),
+  difficulty: v.difficulty,
+  terrainType: v.terrainType,
+  latitude: numOpt(v.latitude),
+  longitude: numOpt(v.longitude),
+  guide: v.guide?.trim() ? v.guide : undefined,
+});
+
+export function RouteList() {
+  const { user } = useApp();
+  const { busy, run } = useAction();
+  const [filters, setFilters] = useState({ q: '', difficulty: '' });
+  const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(false);
+  const list = useLoad(() => {
+    const qs = new URLSearchParams({ page: String(page), limit: '12' });
+    Object.entries(filters).forEach(([k, v]) => v && qs.set(k, v));
+    return api<Page<Route>>(`/routes?${qs}`);
+  }, [filters, page]);
+  const set = (patch: Partial<typeof filters>) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
+
+  return (
+    <>
+      <div className="title-line">
+        <h1>Rutas</h1>
+        {canOrganize(user) && <button className="btn" aria-expanded={creating} onClick={() => setCreating(!creating)}>{creating ? 'Cerrar' : 'Nueva ruta'}</button>}
+      </div>
+      {creating && (
+        <form className="stack panel" onSubmit={(e) => {
+          const v = formValues(e);
+          run(async () => {
+            const r = await api<Route>('/routes', 'POST', routeBody(v));
+            setCreating(false); location.hash = `#/rutas/${r.id}`; return 'Ruta creada.';
+          });
+        }}>
+          <Field label="Título"><input name="title" required minLength={3} maxLength={200} /></Field>
+          <Field label="Descripción"><textarea name="description" required minLength={10} maxLength={5000} rows={3} /></Field>
+          <Field label="Zona"><input name="zone" required minLength={2} maxLength={100} /></Field>
+          <Field label="Distancia (km)"><input name="distanceKm" type="number" step="0.1" min="0.1" required /></Field>
+          <Field label="Desnivel (m)"><input name="elevationM" type="number" min="0" required /></Field>
+          <Field label="Duración (minutos)"><input name="durationMin" type="number" min="1" required /></Field>
+          <Field label="Dificultad"><select name="difficulty" defaultValue="MEDIA">{levels}</select></Field>
+          <Field label="Terreno"><input name="terrainType" required minLength={2} defaultValue="Sendero" /></Field>
+          <Field label="Latitud del punto de inicio (opcional)"><input name="latitude" type="number" step="any" min="-90" max="90" placeholder="p. ej. 41,42152" /></Field>
+          <Field label="Longitud del punto de inicio (opcional)"><input name="longitude" type="number" step="any" min="-180" max="180" placeholder="p. ej. 2,11907" /></Field>
+          <Field label="Guía de la ruta (opcional)"><textarea name="guide" rows={5} maxLength={20000} placeholder="Cómo llegar, recorrido paso a paso, puntos de interés, dificultad y consejos. Separa los párrafos con una línea en blanco." /></Field>
+          <button className="btn primary" disabled={busy}>Crear ruta</button>
+        </form>
+      )}
+      <form className="filters two" role="search" onSubmit={(e) => set({ q: formValues(e).q.trim() })}>
+        <div className="search">
+          <input name="q" type="search" placeholder="Nombre, zona o descripción" aria-label="Buscar rutas" />
+          <button className="btn" aria-label="Buscar"><LuSearch aria-hidden="true" /></button>
+        </div>
+        <select aria-label="Dificultad" value={filters.difficulty} onChange={(e) => set({ difficulty: e.target.value })}><option value="">Cualquier nivel</option>{levels}</select>
+      </form>
+      {list.error ? <Failed message={list.error} retry={list.reload} />
+        : !list.data ? <Loading />
+        : !list.data.data.length ? <Empty title="Ninguna ruta coincide"><p>Prueba con otra búsqueda o nivel.</p></Empty>
+        : (
+          <>
+            <ul className="rows routes">
+              {list.data.data.map((r) => (
+                <li key={r.id}>
+                  <a className="row" href={`#/rutas/${r.id}`}>
+                    {r.coverImageUrl && <img className="thumb" src={r.coverImageUrl} alt="" />}
+                    <div className="row-body">
+                      <h2>{r.title}</h2>
+                      <p className="place">{r.zone}</p>
+                      <div className="meta"><Level value={r.difficulty} /><Stats route={r} /></div>
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <Pager page={page} totalPages={list.data.totalPages} onPage={setPage} />
+          </>
+        )}
+    </>
+  );
+}
+
+type Rating = { id: string; score: number; comment: string | null; user: { id: string; name: string } };
+
+export function RouteDetail({ id }: { id: string }) {
+  const { user } = useApp();
+  const { busy, run } = useAction();
+  const route = useLoad(() => api<Route>(`/routes/${id}`), [id]);
+  const ratings = useLoad(() => api<Page<Rating>>(`/routes/${id}/ratings?limit=20`), [id]);
+  const fav = useLoad(async () => user ? (await api<{ favorite: boolean }>(`/routes/${id}/favorite`)).favorite : false, [id, user?.id]);
+  const r = route.data;
+  if (route.error) return <Failed message={route.error} retry={route.reload} />;
+  if (!r) return <Loading />;
+
+  const upcoming = (r.meetups || []).filter((m) => m.status !== 'CANCELADA' && new Date(m.dateTime) > new Date());
+  const own = ratings.data?.data.find((x) => x.user.id === user?.id);
+  const manages = !!user && (user.id === r.createdById || user.role === 'ADMIN');
+
+  return (
+    <article className="detail">
+      <a className="back" href="#/rutas"><LuChevronLeft aria-hidden="true" />Rutas</a>
+      <header className="sign">
+        <h1>{r.title}</h1>
+        <p className="place">{r.zone} · {r.terrainType}</p>
+        <div className="meta"><Level value={r.difficulty} /><Stats route={r} /></div>
+      </header>
+      {r.coverImageUrl && <img className="cover" src={r.coverImageUrl} alt={`Foto de ${r.title}`} />}
+      <p className="prose">{r.description}</p>
+
+      <section>
+        <h2>Mapa · punto de inicio</h2>
+        {r.latitude != null && r.longitude != null ? (
+          <>
+            <RouteMap latitude={r.latitude} longitude={r.longitude} title={r.title} />
+            <p className="muted">Punto de inicio: {r.latitude.toLocaleString('es-ES')}, {r.longitude.toLocaleString('es-ES')}. Mapa: © Esri, HERE, Garmin, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+          </>
+        ) : (
+          <p className="muted">Esta ruta aún no tiene coordenadas de inicio, así que no se puede mostrar su mapa.</p>
+        )}
+      </section>
+
+      {r.guide && (
+        <section>
+          <h2>Guía de la ruta</h2>
+          {r.guide.split('\n\n').map((p, i) => <p className="prose" key={i}>{p}</p>)}
+        </section>
+      )}
+      {user && (
+        <button className="btn" aria-pressed={!!fav.data} disabled={busy || fav.loading} onClick={() => run(async () => {
+          await api(`/routes/${id}/favorite`, fav.data ? 'DELETE' : 'POST'); fav.reload();
+          return fav.data ? 'Quitada de favoritas.' : 'Guardada en favoritas.';
+        })}>
+          <LuHeart aria-hidden="true" className={fav.data ? 'filled' : ''} />{fav.data ? 'En favoritas' : 'Guardar en favoritas'}
+        </button>
+      )}
+
+      <section>
+        <h2>Quedadas en esta ruta</h2>
+        {upcoming.length ? (
+          <ul className="links">{upcoming.map((m) => <li key={m.id}><a href={`#/quedadas/${m.id}`}><strong>{shortDate(m.dateTime)}, {time(m.dateTime)}</strong><span>{m.meetingPoint}</span></a></li>)}</ul>
+        ) : <p className="muted">No hay ninguna programada.</p>}
+        {canOrganize(user) && (
+          <details>
+            <summary>Programar una quedada</summary>
+            <form className="stack" onSubmit={(e) => {
+              const body = meetupBody(formValues(e));
+              run(async () => { const m = await api<{ id: string }>('/meetups', 'POST', { ...body, routeId: id }); location.hash = `#/quedadas/${m.id}`; return 'Quedada creada.'; });
+            }}>
+              <MeetupFields />
+              <button className="btn primary" disabled={busy}>Crear quedada</button>
+            </form>
+          </details>
+        )}
+      </section>
+
+      <section>
+        <h2>Valoraciones {r.averageRating != null && <span className="count"><LuStar aria-hidden="true" className="filled" />{r.averageRating.toLocaleString('es-ES', { maximumFractionDigits: 1 })} de 5 ({r._count?.ratings})</span>}</h2>
+        {ratings.error ? <Failed message={ratings.error} retry={ratings.reload} /> : !ratings.data ? <Loading rows={1} /> : (
+          <>
+            {!ratings.data.data.length && <p className="muted">Sin valoraciones todavía.</p>}
+            <ul className="plain">{ratings.data.data.map((x) => <li key={x.id} className="comment"><div><strong>{x.user.name}</strong> <span className="muted">{x.score} de 5</span>{x.comment && <p>{x.comment}</p>}</div></li>)}</ul>
+            {user && (
+              <form className="stack" key={own?.id ?? 'new'} onSubmit={(e) => {
+                const v = formValues(e);
+                run(async () => { await api(`/routes/${id}/ratings`, 'POST', { score: Number(v.score), comment: v.comment || undefined }); ratings.reload(); route.reload(); return 'Valoración guardada.'; });
+              }}>
+                <Field label={own ? 'Tu nota (ya la has valorado)' : 'Tu nota'}><select name="score" defaultValue={own?.score ?? 5}>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} de 5</option>)}</select></Field>
+                <Field label="Comentario (opcional)"><textarea name="comment" rows={2} maxLength={1000} defaultValue={own?.comment ?? ''} /></Field>
+                <button className="btn" disabled={busy}>{own ? 'Actualizar valoración' : 'Valorar ruta'}</button>
+              </form>
+            )}
+          </>
+        )}
+      </section>
+
+      {manages && (
+        <section>
+          <h2>Editar ruta</h2>
+          <form className="stack" onSubmit={(e) => {
+            const v = formValues(e);
+            run(async () => { await api(`/routes/${id}`, 'PATCH', routeBody(v)); route.reload(); return 'Ruta actualizada.'; });
+          }}>
+            <Field label="Título"><input name="title" required minLength={3} maxLength={200} defaultValue={r.title} /></Field>
+            <Field label="Descripción"><textarea name="description" required minLength={10} maxLength={5000} rows={3} defaultValue={r.description} /></Field>
+            <Field label="Zona"><input name="zone" required minLength={2} maxLength={100} defaultValue={r.zone} /></Field>
+            <Field label="Distancia (km)"><input name="distanceKm" type="number" step="0.1" min="0.1" required defaultValue={r.distanceKm} /></Field>
+            <Field label="Desnivel (m)"><input name="elevationM" type="number" min="0" required defaultValue={r.elevationM} /></Field>
+            <Field label="Duración (minutos)"><input name="durationMin" type="number" min="1" required defaultValue={r.durationMin} /></Field>
+            <Field label="Dificultad"><select name="difficulty" defaultValue={r.difficulty}>{levels}</select></Field>
+            <Field label="Terreno"><input name="terrainType" required minLength={2} defaultValue={r.terrainType} /></Field>
+            <Field label="Latitud del punto de inicio (opcional)"><input name="latitude" type="number" step="any" min="-90" max="90" defaultValue={r.latitude ?? ''} /></Field>
+            <Field label="Longitud del punto de inicio (opcional)"><input name="longitude" type="number" step="any" min="-180" max="180" defaultValue={r.longitude ?? ''} /></Field>
+            <Field label="Guía de la ruta (opcional)"><textarea name="guide" rows={5} maxLength={20000} defaultValue={r.guide ?? ''} /></Field>
+            <button className="btn" disabled={busy}>Guardar cambios</button>
+          </form>
+        </section>
+      )}
+
+      {manages && (
+        <section>
+          <h2>Foto de portada</h2>
+          <form className="stack" onSubmit={(e) => {
+            e.preventDefault(); const form = e.currentTarget;
+            run(async () => { await api(`/routes/${id}/cover`, 'POST', new FormData(form)); form.reset(); route.reload(); return 'Foto actualizada.'; });
+          }}>
+            <Field label="JPG, PNG o WebP, máximo 5 MB"><input name="cover" type="file" accept="image/jpeg,image/png,image/webp" required /></Field>
+            <button className="btn" disabled={busy}>Subir foto</button>
+          </form>
+        </section>
+      )}
+    </article>
+  );
+}

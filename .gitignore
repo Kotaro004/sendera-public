@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+coverage/
+# Fotos subidas en local (Fase 4): el disco de Render es efímero y
+# tampoco se versionan. El directorio se crea solo al subir.
+public/uploads/
+# Informe interno de saneamiento para el repo público: no se sube.
+SANITIZACION.md

@@ -1,0 +1,29 @@
+# Sendera — PostgreSQL local para desarrollo
+# Arranca solo la base de datos:
+#   docker compose up -d db
+# Para pararla:
+#   docker compose down
+# Los datos persisten en el volumen `sendera_pgdata`.
+# Usuario/contraseña de desarrollo, solo local. No usar en producción.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sendera-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sendera
+      POSTGRES_PASSWORD: sendera_dev
+      POSTGRES_DB: sendera
+    ports:
+      - "5432:5432"
+    volumes:
+      - sendera_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sendera -d sendera"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sendera_pgdata:

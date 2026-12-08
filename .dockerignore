@@ -1,0 +1,17 @@
+# Sendera — qué no entra en la imagen de Docker.
+# Los node_modules locales y el .env real nunca deben copiarse:
+# en la imagen se instalan las dependencias desde cero con `npm ci`
+# y las variables llegan por el entorno del host.
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+.git/
+.gitignore
+coverage/
+*.log
+.DS_Store
+tests/
+scripts/
+.vscode/

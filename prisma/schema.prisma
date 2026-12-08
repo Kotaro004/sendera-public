@@ -1,0 +1,208 @@
+// Sendera — esquema Prisma, Fase 1
+// PostgreSQL. Generar el cliente con: npm run prisma:generate
+// Crear/aplicar la migración con: npm run prisma:migrate
+// (requiere la BD de docker-compose.yml levantada)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PARTICIPANT
+  ORGANIZER
+  ADMIN
+}
+
+enum Difficulty {
+  FACIL
+  MEDIA
+  DIFICIL
+}
+
+enum MeetupStatus {
+  ABIERTA
+  COMPLETA
+  CANCELADA
+}
+
+enum RegistrationStatus {
+  CONFIRMADA
+  LISTA_ESPERA
+  CANCELADA
+}
+
+model User {
+  id            String         @id @default(uuid())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(PARTICIPANT)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  routes        Route[]        @relation("RouteCreatedBy")
+  meetups       Meetup[]       @relation("MeetupOrganizer")
+  registrations Registration[]
+  favorites     Favorite[]
+  ratings       Rating[]
+  comments      Comment[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Route {
+  id           String   @id @default(uuid())
+  title        String
+  description  String
+  // Zona libre pero con ejemplos en la validación: Collserola, Montseny, Montserrat…
+  zone         String
+  distanceKm   Float
+  elevationM   Int
+  durationMin  Int
+  difficulty   Difficulty
+  terrainType  String
+  // URL de la foto de portada (Fase 4). Se sube con
+  // POST /routes/:id/cover y se sirve en /uploads/...
+  coverImageUrl String?
+  // Punto de inicio de la ruta (Fase 5): latitud (-90..90) y
+  // longitud (-180..180), opcionales. Se muestran en el mapa del
+  // detalle de la ruta (Leaflet + OpenStreetMap).
+  latitude  Float?
+  longitude Float?
+  // Guía escrita de la ruta (Fase 5): cómo llegar, recorrido paso
+  // a paso, puntos de interés, dificultad y consejos. Texto largo,
+  // opcional; se muestra en el detalle de la ruta.
+  guide     String?
+  createdById  String
+  createdBy    User     @relation("RouteCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  meetups      Meetup[]
+  favorites    Favorite[]
+  ratings      Rating[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([zone])
+  @@index([difficulty])
+  @@index([createdById])
+  @@map("routes")
+}
+
+model Meetup {
+  id               String       @id @default(uuid())
+  routeId          String
+  route            Route        @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  organizerId      String
+  organizer        User         @relation("MeetupOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  dateTime         DateTime
+  meetingPoint     String
+  totalSpots       Int
+  description      String?
+  status           MeetupStatus @default(ABIERTA)
+  // Horas antes de la quedada hasta las que se puede cancelar una
+  // inscripción. Por defecto 24 h. 0 = se puede cancelar hasta que empiece.
+  cancelCutoffHours Int         @default(24)
+  registrations    Registration[]
+  comments         Comment[]
+  notifications    Notification[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([routeId])
+  @@index([organizerId])
+  @@index([dateTime])
+  @@index([status])
+  @@map("meetups")
+}
+
+model Registration {
+  id                   String             @id @default(uuid())
+  meetupId             String
+  meetup               Meetup             @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  userId               String
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status               RegistrationStatus @default(CONFIRMADA)
+  // Confirmación de asistencia por parte del participante.
+  attendanceConfirmed  Boolean            @default(false)
+  createdAt            DateTime           @default(now())
+
+  // Un usuario no puede inscribirse dos veces a la misma quedada.
+  // La cancelación no borra la fila: cambia el estado a CANCELADA,
+  // así queda historial y se puede re-inscribir de forma controlada.
+  @@unique([meetupId, userId])
+  @@index([meetupId])
+  @@index([userId])
+  @@map("registrations")
+}
+
+model Favorite {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routeId   String
+  route     Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, routeId])
+  @@index([userId])
+  @@index([routeId])
+  @@map("favorites")
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routeId   String
+  route     Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  score     Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Una valoración por usuario y ruta. Para cambiarla, se actualiza.
+  @@unique([userId, routeId])
+  @@index([routeId])
+  @@map("ratings")
+}
+
+// Notificación dentro de la app (Fase 3). Por ahora solo se crea
+// al promocionar de lista de espera a CONFIRMADA (type PROMOTED),
+// pero el campo type es texto libre para futuros tipos.
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  meetupId  String?
+  meetup    Meetup?  @relation(fields: [meetupId], references: [id], onDelete: SetNull)
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, read])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// Comentario en una quedada (Fase 4). Texto corto (máx. 500
+// caracteres). Lo borran su autor o un ADMIN.
+model Comment {
+  id        String   @id @default(uuid())
+  meetupId  String
+  meetup    Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([meetupId])
+  @@index([userId])
+  @@map("comments")
+}

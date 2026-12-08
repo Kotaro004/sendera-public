@@ -1,0 +1,1919 @@
+# Sendera API — Documentación OpenAPI 3.0
+#
+# Fuente de verdad para el frontend (Fase 4). Esta especificación
+# describe la API tal como está implementada en src/ (v0.5.0).
+# Se sirve en GET /openapi.json (JSON) y se explica en GET /docs.
+#
+# Base URL local: http://localhost:3000
+# Base URL producción: https://sendera-q61e.onrender.com
+#
+# Autenticación: JWT Bearer en la cabecera Authorization para los
+# endpoints marcados con security. El token se obtiene en
+# POST /auth/login y lleva { sub, email, role }.
+# Roles: PARTICIPANT, ORGANIZER, ADMIN.
+#
+# Errores: todas las respuestas de error son
+#   { "error": { "code": "<CÓDIGO>", "message": "<mensaje>" } }
+# Códigos: VALIDATION_ERROR (400), CANCELLATION_CLOSED (400),
+# INVALID_FILE (400), FILE_TOO_LARGE (400), UPLOAD_ERROR (400),
+# UNAUTHORIZED (401), FORBIDDEN (403), NOT_FOUND (404),
+# CONFLICT / EMAIL_TAKEN / ALREADY_REGISTERED (409),
+# RATE_LIMITED (429), INTERNAL_ERROR (500).
+openapi: 3.0.3
+info:
+  title: Sendera API
+  version: 0.5.0
+  description: |
+    Plataforma de senderismo y quedadas en Barcelona y Catalunya.
+    Usuarios con roles, rutas, quedadas con plazas limitadas y lista
+    de espera, inscripciones con control de plazas, favoritos,
+    valoraciones, notificaciones, comentarios, fotos de portada y
+    panel de administración.
+  contact:
+    name: Boris Mitkov
+    url: https://borismitkov.com
+servers:
+  - url: http://localhost:3000
+    description: Desarrollo local
+  - url: https://sendera-q61e.onrender.com
+    description: Producción (Render, plan free)
+tags:
+  - name: Salud y documentación
+    description: Estado del servidor y esta documentación.
+  - name: Auth
+    description: Registro, login y cambio de contraseña.
+  - name: Rutas
+    description: Rutas de senderismo, favoritas, valoraciones y foto de portada.
+  - name: Quedadas
+    description: Quedadas, inscripciones, asistencia y comentarios.
+  - name: Yo
+    description: Perfil propio, mis quedadas, inscripciones, favoritas y notificaciones.
+  - name: Admin
+    description: Panel de administración (solo rol ADMIN).
+paths:
+  /health:
+    get:
+      tags: [Salud y documentación]
+      summary: Salud del servidor
+      responses:
+        '200':
+          description: El servidor responde.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: sendera
+                  version:
+                    type: string
+                    example: 0.5.0
+  /openapi.json:
+    get:
+      tags: [Salud y documentación]
+      summary: Esta especificación OpenAPI en JSON
+      responses:
+        '200':
+          description: Especificación OpenAPI.
+          content:
+            application/json:
+              schema:
+                type: object
+  /docs:
+    get:
+      tags: [Salud y documentación]
+      summary: Página HTML con enlaces a la documentación
+      responses:
+        '200':
+          description: Página HTML.
+          content:
+            text/html:
+              schema:
+                type: string
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Registrar un usuario
+      description: |
+        Crea un usuario PARTICIPANT u ORGANIZER y devuelve su token.
+        El rol ADMIN solo lo puede asignar un ADMIN existente
+        (PATCH /admin/users/{id}/role).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterInput'
+      responses:
+        '201':
+          description: Usuario creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Ya existe un usuario con ese email.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: EMAIL_TAKEN
+                  message: Ya existe un usuario con ese email
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Login correcto.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Cambiar mi contraseña
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  description: Contraseña actual.
+                newPassword:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Nueva contraseña (mínimo 8 caracteres).
+      responses:
+        '200':
+          description: Contraseña cambiada. El token actual sigue siendo válido hasta que caduque.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Sin token, token inválido o contraseña actual incorrecta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /routes:
+    get:
+      tags: [Rutas]
+      summary: Listar rutas
+      parameters:
+        - $ref: '#/components/parameters/QParam'
+        - $ref: '#/components/parameters/ZoneParam'
+        - $ref: '#/components/parameters/DifficultyParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Rutas paginadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutePage'
+    post:
+      tags: [Rutas]
+      summary: Crear una ruta
+      security:
+        - bearerAuth: []
+      description: Solo ORGANIZER o ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRouteInput'
+      responses:
+        '201':
+          description: Ruta creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /routes/{id}:
+    get:
+      tags: [Rutas]
+      summary: Detalle de una ruta
+      description: Incluye sus quedadas, su creador, contadores y su valoración media (averageRating, null si no hay valoraciones). También sus coordenadas de inicio (latitude, longitude) y su guía (guide), null si no las tiene.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Ruta encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Rutas]
+      summary: Editar una ruta
+      description: |
+        Edición parcial: solo se actualizan los campos enviados. Solo
+        el organizador creador de la ruta o un ADMIN (403 en caso
+        contrario). Las coordenadas se validan: latitud entre -90 y
+        90, longitud entre -180 y 180.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRouteInput'
+      responses:
+        '200':
+          description: Ruta actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /routes/{id}/cover:
+    post:
+      tags: [Rutas]
+      summary: Subir la foto de portada de una ruta
+      description: |
+        Solo el creador de la ruta o un ADMIN. multipart/form-data con
+        el campo `cover` (jpeg, png o webp, máximo 5 MB). La foto se
+        guarda en disco bajo /uploads/ y la ruta devuelve
+        `coverImageUrl` (por ejemplo `/uploads/123-abc.jpg`).
+        En el plan Free de Render el disco es efímero: las fotos se
+        pierden al redeplegar o reiniciar el servicio.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [cover]
+              properties:
+                cover:
+                  type: string
+                  format: binary
+                  description: Imagen jpeg, png o webp (máx. 5 MB).
+      responses:
+        '200':
+          description: Ruta actualizada con su coverImageUrl.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '400':
+          description: Falta la imagen, no es una imagen válida o supera los 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                sinImagen:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Falta la imagen en el campo cover
+                tipoNoValido:
+                  value:
+                    error:
+                      code: INVALID_FILE
+                      message: Solo se permiten imágenes jpeg, png o webp
+                demasiadoGrande:
+                  value:
+                    error:
+                      code: FILE_TOO_LARGE
+                      message: La imagen no puede superar los 5 MB
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /routes/{id}/favorite:
+    get:
+      tags: [Rutas]
+      summary: ¿Tengo esta ruta como favorita?
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Estado de favorita.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  favorite:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Rutas]
+      summary: Marcar una ruta como favorita
+      description: "Idempotente: si ya es favorita, devuelve la misma."
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '201':
+          description: Favorita creada (o ya existente).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Favorite'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Rutas]
+      summary: Quitar una ruta de favoritas
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Favorita eliminada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: La ruta no era favorita.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /routes/{id}/ratings:
+    get:
+      tags: [Rutas]
+      summary: Listar las valoraciones de una ruta
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Valoraciones paginadas con su media.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RatingPage'
+                  - type: object
+                    properties:
+                      average:
+                        type: number
+                        nullable: true
+                        description: Media de las notas (null si no hay valoraciones).
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Rutas]
+      summary: Valorar una ruta
+      description: Una valoración por usuario y ruta; si ya existe, se actualiza.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                comment:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '201':
+          description: Valoración creada o actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rating'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups:
+    get:
+      tags: [Quedadas]
+      summary: Listar quedadas
+      parameters:
+        - $ref: '#/components/parameters/QParam'
+        - $ref: '#/components/parameters/ZoneParam'
+        - $ref: '#/components/parameters/DifficultyParam'
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/MeetupStatus'
+          description: Filtrar por estado de la quedada.
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Quedadas paginadas, ordenadas por fecha ascendente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupPage'
+    post:
+      tags: [Quedadas]
+      summary: Crear una quedada
+      security:
+        - bearerAuth: []
+      description: Solo ORGANIZER o ADMIN. La fecha debe ser futura.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMeetupInput'
+      responses:
+        '201':
+          description: Quedada creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Meetup'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: La ruta indicada no existe.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meetups/{id}:
+    get:
+      tags: [Quedadas]
+      summary: Detalle de una quedada
+      description: |
+        Incluye la ruta, el organizador, las inscripciones (con
+        `attendanceConfirmed`) y la lista pública de asistentes
+        (`attendees`: solo nombre y si confirmó asistencia, sin emails).
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Quedada encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Quedadas]
+      summary: Editar una quedada
+      description: |
+        Solo el organizador creador o un ADMIN. No se puede editar
+        una quedada CANCELADA. Al ampliar las plazas, se promociona
+        automáticamente la lista de espera; la respuesta incluye
+        `promoted` con los promocionados.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeetupInput'
+      responses:
+        '200':
+          description: Quedada actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/cancel:
+    post:
+      tags: [Quedadas]
+      summary: Cancelar una quedada
+      description: Solo el organizador creador o un ADMIN. Sus inscripciones CONFIRMADA y LISTA_ESPERA pasan a CANCELADA.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Quedada cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Meetup'
+        '400':
+          description: La quedada ya estaba cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{meetupId}/registrations:
+    post:
+      tags: [Quedadas]
+      summary: Inscribirme en una quedada
+      description: |
+        Si quedan plazas, la inscripción es CONFIRMADA; si no, entra
+        en LISTA_ESPERA. Un usuario no puede inscribirse dos veces.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: meetupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '201':
+          description: Inscripción creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registration'
+        '400':
+          description: La quedada no está abierta a inscripciones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: El usuario ya está inscrito en esta quedada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: ALREADY_REGISTERED
+                  message: Ya estás inscrito en esta quedada
+  /meetups/{meetupId}/registrations/me:
+    delete:
+      tags: [Quedadas]
+      summary: Cancelar mi inscripción
+      description: |
+        Si se libera una plaza, la primera persona de la lista de
+        espera promociona automáticamente a CONFIRMADA en la misma
+        operación; la respuesta incluye `promoted`. No se puede
+        cancelar cuando faltan menos de `cancelCutoffHours` horas
+        para que empiece la quedada (400 CANCELLATION_CLOSED).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: meetupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Inscripción cancelada.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Registration'
+                  - type: object
+                    properties:
+                      promoted:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              format: uuid
+                            userId:
+                              type: string
+                              format: uuid
+                            status:
+                              type: string
+                              example: CONFIRMADA
+                            email:
+                              type: string
+                              format: email
+        '400':
+          description: Plazo de cancelación cerrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: CANCELLATION_CLOSED
+                  message: Ya no se puede cancelar
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{meetupId}/registrations/me/confirm:
+    post:
+      tags: [Quedadas]
+      summary: Confirmar mi asistencia
+      description: Solo si la inscripción está CONFIRMADA y la quedada no ha empezado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: meetupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Asistencia confirmada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registration'
+        '400':
+          description: La inscripción no está confirmada o la quedada ya empezó.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/comments:
+    get:
+      tags: [Quedadas]
+      summary: Listar los comentarios de una quedada
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Comentarios paginados, los más antiguos primero.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Quedadas]
+      summary: Comentar en una quedada
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: Texto del comentario (máximo 500 caracteres).
+      responses:
+        '201':
+          description: Comentario creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/comments/{commentId}:
+    delete:
+      tags: [Quedadas]
+      summary: Borrar un comentario
+      description: Solo el autor del comentario o un ADMIN.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Comentario borrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /me:
+    get:
+      tags: [Yo]
+      summary: Mi perfil
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Perfil del usuario autenticado (sin el hash de la contraseña).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/meetups:
+    get:
+      tags: [Yo]
+      summary: Quedadas que organizo
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Mis quedadas, paginadas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/registrations:
+    get:
+      tags: [Yo]
+      summary: Mis inscripciones
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DateFromParam'
+        - $ref: '#/components/parameters/DateToParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RegistrationStatus'
+          description: Filtrar por estado de la inscripción.
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Mis inscripciones, paginadas, con su quedada y ruta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyRegistrationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/favorites:
+    get:
+      tags: [Yo]
+      summary: Mis rutas favoritas
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de favoritas con su ruta (sin paginar).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Favorite'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/notifications:
+    get:
+      tags: [Yo]
+      summary: Mis notificaciones
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Mis notificaciones, paginadas, las más recientes primero.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/notifications/unread-count:
+    get:
+      tags: [Yo]
+      summary: Cuántas notificaciones tengo sin leer
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Contador de no leídas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread:
+                    type: integer
+                    example: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/notifications/{id}/read:
+    patch:
+      tags: [Yo]
+      summary: Marcar una notificación como leída
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Notificación marcada como leída.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/stats:
+    get:
+      tags: [Admin]
+      summary: Estadísticas generales
+      security:
+        - bearerAuth: []
+      description: Solo rol ADMIN.
+      responses:
+        '200':
+          description: Totales de usuarios, rutas, quedadas, inscripciones por estado y notificaciones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Listar usuarios
+      security:
+        - bearerAuth: []
+      description: Solo rol ADMIN.
+      parameters:
+        - name: role
+          in: query
+          schema:
+            $ref: '#/components/schemas/Role'
+          description: Filtrar por rol.
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Usuarios paginados (sin el hash de la contraseña).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/users/{id}/role:
+    patch:
+      tags: [Admin]
+      summary: Cambiar el rol de un usuario
+      security:
+        - bearerAuth: []
+      description: Solo rol ADMIN. Un admin no puede cambiarse su propio rol.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/Role'
+      responses:
+        '200':
+          description: Usuario actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/routes/{id}:
+    delete:
+      tags: [Admin]
+      summary: Borrar una ruta (moderado)
+      security:
+        - bearerAuth: []
+      description: Solo rol ADMIN. Borra en cascada sus quedadas, inscripciones, favoritos y valoraciones.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Ruta borrada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/meetups/{id}:
+    delete:
+      tags: [Admin]
+      summary: Borrar una quedada (moderado)
+      security:
+        - bearerAuth: []
+      description: Solo rol ADMIN. Borra en cascada sus inscripciones.
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Quedada borrada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Token JWT de POST /auth/login, en la cabecera Authorization Bearer."
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    QParam:
+      name: q
+      in: query
+      schema:
+        type: string
+      description: Búsqueda de texto, insensible a mayúsculas.
+    ZoneParam:
+      name: zone
+      in: query
+      schema:
+        type: string
+      description: Filtrar por zona (por ejemplo, Collserola).
+    DifficultyParam:
+      name: difficulty
+      in: query
+      schema:
+        $ref: '#/components/schemas/Difficulty'
+    DateFromParam:
+      name: dateFrom
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Fecha ISO; solo quedadas a partir de esta fecha.
+    DateToParam:
+      name: dateTo
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: Fecha ISO; solo quedadas hasta esta fecha.
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    ValidationError:
+      description: El body no es válido.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: La contraseña debe tener al menos 8 caracteres
+    Unauthorized:
+      description: Falta el token o es inválido.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: UNAUTHORIZED
+              message: No autenticado
+    Forbidden:
+      description: El usuario no tiene el rol necesario.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: FORBIDDEN
+              message: Sin permiso para esta acción
+    NotFound:
+      description: El recurso no existe.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: NOT_FOUND
+              message: No encontrado
+    RateLimited:
+      description: Demasiadas peticiones (rate limiting en /auth).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: RATE_LIMITED
+              message: Demasiadas peticiones
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: NOT_FOUND
+            message:
+              type: string
+              example: No encontrado
+    Role:
+      type: string
+      enum: [PARTICIPANT, ORGANIZER, ADMIN]
+    Difficulty:
+      type: string
+      enum: [FACIL, MEDIA, DIFICIL]
+    MeetupStatus:
+      type: string
+      enum: [ABIERTA, COMPLETA, CANCELADA]
+    RegistrationStatus:
+      type: string
+      enum: [CONFIRMADA, LISTA_ESPERA, CANCELADA]
+    PublicUser:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+    Profile:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/PublicUser'
+        token:
+          type: string
+          description: JWT Bearer para usar en la cabecera Authorization.
+    RegisterInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        role:
+          type: string
+          enum: [PARTICIPANT, ORGANIZER]
+          description: Opcional; por defecto PARTICIPANT. ADMIN no se puede pedir en registro.
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    Route:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        zone:
+          type: string
+        distanceKm:
+          type: number
+        elevationM:
+          type: integer
+        durationMin:
+          type: integer
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+        terrainType:
+          type: string
+        coverImageUrl:
+          type: string
+          nullable: true
+          description: Ruta de la foto de portada, por ejemplo /uploads/123-abc.jpg. null si no tiene.
+        latitude:
+          type: number
+          nullable: true
+          description: Latitud del punto de inicio (-90..90). null si la ruta no tiene coordenadas.
+        longitude:
+          type: number
+          nullable: true
+          description: Longitud del punto de inicio (-180..180). null si la ruta no tiene coordenadas.
+        guide:
+          type: string
+          nullable: true
+          description: Guía escrita de la ruta (cómo llegar, recorrido, puntos de interés, dificultad y consejos). null si no tiene.
+        createdById:
+          type: string
+          format: uuid
+        createdBy:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RouteDetail:
+      allOf:
+        - $ref: '#/components/schemas/Route'
+        - type: object
+          properties:
+            meetups:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  dateTime:
+                    type: string
+                    format: date-time
+                  meetingPoint:
+                    type: string
+                  totalSpots:
+                    type: integer
+                  status:
+                    $ref: '#/components/schemas/MeetupStatus'
+                  cancelCutoffHours:
+                    type: integer
+            averageRating:
+              type: number
+              nullable: true
+            _count:
+              type: object
+              properties:
+                favorites:
+                  type: integer
+                ratings:
+                  type: integer
+    CreateRouteInput:
+      type: object
+      required: [title, description, zone, distanceKm, elevationM, durationMin, difficulty, terrainType]
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+        description:
+          type: string
+          minLength: 10
+          maxLength: 5000
+        zone:
+          type: string
+          minLength: 2
+          maxLength: 100
+        distanceKm:
+          type: number
+          exclusiveMinimum: 0
+        elevationM:
+          type: integer
+          minimum: 0
+        durationMin:
+          type: integer
+          exclusiveMinimum: 0
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+        terrainType:
+          type: string
+          minLength: 2
+          maxLength: 100
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: Latitud del punto de inicio. Opcional.
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: Longitud del punto de inicio. Opcional.
+        guide:
+          type: string
+          maxLength: 20000
+          description: Guía escrita de la ruta. Opcional.
+    UpdateRouteInput:
+      type: object
+      description: 'Edición parcial de una ruta (PATCH /routes/{id}): todos los campos son opcionales.'
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 200
+        description:
+          type: string
+          minLength: 10
+          maxLength: 5000
+        zone:
+          type: string
+          minLength: 2
+          maxLength: 100
+        distanceKm:
+          type: number
+          exclusiveMinimum: 0
+        elevationM:
+          type: integer
+          minimum: 0
+        durationMin:
+          type: integer
+          exclusiveMinimum: 0
+        difficulty:
+          $ref: '#/components/schemas/Difficulty'
+        terrainType:
+          type: string
+          minLength: 2
+          maxLength: 100
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        guide:
+          type: string
+          maxLength: 20000
+    RoutePage:
+      $ref: '#/components/schemas/PaginatedRouteList'
+    PaginatedRouteList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Route'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    Meetup:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        routeId:
+          type: string
+          format: uuid
+        organizerId:
+          type: string
+          format: uuid
+        dateTime:
+          type: string
+          format: date-time
+        meetingPoint:
+          type: string
+        totalSpots:
+          type: integer
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/MeetupStatus'
+        cancelCutoffHours:
+          type: integer
+          description: Horas antes de la quedada hasta las que se puede cancelar una inscripción.
+        route:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            zone:
+              type: string
+        organizer:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MeetupDetail:
+      allOf:
+        - $ref: '#/components/schemas/Meetup'
+        - type: object
+          properties:
+            registrations:
+              type: array
+              items:
+                $ref: '#/components/schemas/MeetupRegistration'
+            attendees:
+              type: array
+              description: Lista pública de asistentes (solo CONFIRMADA, sin emails).
+              items:
+                $ref: '#/components/schemas/Attendee'
+            _count:
+              type: object
+              properties:
+                registrations:
+                  type: integer
+    MeetupRegistration:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RegistrationStatus'
+        attendanceConfirmed:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+    Attendee:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        attendanceConfirmed:
+          type: boolean
+    CreateMeetupInput:
+      type: object
+      required: [routeId, dateTime, meetingPoint, totalSpots]
+      properties:
+        routeId:
+          type: string
+          format: uuid
+        dateTime:
+          type: string
+          format: date-time
+          description: Debe ser futura, en ISO 8601.
+        meetingPoint:
+          type: string
+          minLength: 3
+          maxLength: 300
+        totalSpots:
+          type: integer
+          minimum: 1
+          maximum: 200
+        description:
+          type: string
+          maxLength: 5000
+        cancelCutoffHours:
+          type: integer
+          minimum: 0
+          maximum: 720
+          default: 24
+          description: 0 = se puede cancelar hasta que empiece la quedada.
+    UpdateMeetupInput:
+      type: object
+      properties:
+        dateTime:
+          type: string
+          format: date-time
+        meetingPoint:
+          type: string
+          minLength: 3
+          maxLength: 300
+        totalSpots:
+          type: integer
+          minimum: 1
+          maximum: 200
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+        cancelCutoffHours:
+          type: integer
+          minimum: 0
+          maximum: 720
+    MeetupPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Meetup'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    Registration:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        meetupId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RegistrationStatus'
+        attendanceConfirmed:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        meetup:
+          type: object
+          description: Incluido en GET /me/registrations, con su ruta.
+          properties:
+            id:
+              type: string
+              format: uuid
+            dateTime:
+              type: string
+              format: date-time
+            meetingPoint:
+              type: string
+            status:
+              $ref: '#/components/schemas/MeetupStatus'
+            route:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                zone:
+                  type: string
+    MyRegistrationPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Registration'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        routeId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        route:
+          $ref: '#/components/schemas/Route'
+    Rating:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        routeId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+    RatingPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rating'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        meetupId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        text:
+          type: string
+          maxLength: 500
+        createdAt:
+          type: string
+          format: date-time
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+    CommentPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          example: PROMOTED
+          description: Por ahora solo PROMOTED (promoción de lista de espera).
+        title:
+          type: string
+        message:
+          type: string
+        meetupId:
+          type: string
+          format: uuid
+          nullable: true
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        meetup:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            dateTime:
+              type: string
+              format: date-time
+            status:
+              $ref: '#/components/schemas/MeetupStatus'
+            route:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+    NotificationPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+    AdminStats:
+      type: object
+      properties:
+        users:
+          type: integer
+        routes:
+          type: integer
+        meetups:
+          type: integer
+        registrations:
+          type: object
+          properties:
+            total:
+              type: integer
+            byStatus:
+              type: object
+              properties:
+                CONFIRMADA:
+                  type: integer
+                LISTA_ESPERA:
+                  type: integer
+                CANCELADA:
+                  type: integer
+        notifications:
+          type: object
+          properties:
+            total:
+              type: integer
+            unread:
+              type: integer
+    UserPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Profile'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer

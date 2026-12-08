@@ -1,0 +1,57 @@
+# Sendera en Render — servicio web + PostgreSQL
+# Despliegue con un clic: conecta el repo de GitHub en Render y crea
+# un "Blueprint" con este archivo, o despliega el servicio web y la
+# base de datos por separado (ver DEPLOY.md).
+# El seed se ejecuta automáticamente al arrancar si SEED_ON_BOOT=true
+# y la base de datos está vacía (0 usuarios). El plan Free de Render
+# no tiene Shell, así que sin esto el seed no se podría ejecutar a mano
+# en producción. Si la BD ya tiene usuarios, no se siembra nada.
+
+services:
+  - type: web
+    name: sendera
+    env: node
+    plan: free
+    # Con NODE_ENV=production, "npm install" omite las devDependencies,
+    # donde están typescript y los @types/*. Por eso hay que incluirlas.
+    # "npm run build:web" compila el frontend React (web/src -> public/)
+    # en cada despliegue; sin ese paso, Render serviría el bundle
+    # versionado y un cambio en web/src no llegaría a producción.
+    # OJO: este buildCommand debe coincidir con el del panel de Render
+    # (el panel se editó a mano una vez y puede no seguir a render.yaml).
+    buildCommand: npm install --include=dev && npx prisma generate && npm run build && npm run build:web
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sendera-db
+          property: connectionString
+      - key: JWT_SECRET
+        # Render genera un valor aleatorio al crear el servicio.
+        # En producción debe tener al menos 32 caracteres (la app
+        # no arranca si es corto o es un valor por defecto).
+        generateValue: true
+      - key: SEED_PASSWORD
+        # Contraseña de las cuentas demo del seed (mínimo 12 caracteres).
+        # Render genera un valor aleatorio al crear el servicio; se
+        # consulta en el panel → Environment. Sin ella el seed no se
+        # ejecuta y no hay ninguna contraseña por defecto en el código.
+        generateValue: true
+      - key: SEED_ON_BOOT
+        # Siembra los datos de demo solo si la BD está vacía (0 usuarios).
+        # Si ya hay usuarios, no hace nada. Si el seed falla, el servidor
+        # arranca igualmente con la BD vacía.
+        value: "true"
+      # Opcional (Fase 2): webhooks de inscripciones/quedadas vía HookRelay.
+      # Descomenta y pon tu URL si lo usas; si no está, no se emite nada.
+      # - key: HOOKRELAY_URL
+      #   value: https://tu-hookrelay/api/webhooks/sendera
+
+databases:
+  - name: sendera-db
+    plan: free
+    databaseName: sendera
+    user: sendera
