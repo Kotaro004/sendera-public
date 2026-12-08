@@ -4,8 +4,8 @@ export const registerSchema = z.object({
   name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres').max(100),
   email: z.string().email('Email inválido').max(255),
   password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(128),
-  // El rol solo se puede pedir en registro en desarrollo / seed.
-  // En producción, el rol de organizador lo asigna un ADMIN.
+  // El rol se puede pedir en el registro: PARTICIPANT u ORGANIZER.
+  // El rol ADMIN solo lo puede asignar un ADMIN existente.
   role: z.enum(['PARTICIPANT', 'ORGANIZER']).optional(),
 });
 

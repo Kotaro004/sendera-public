@@ -1,3 +1,4 @@
+import { getLanguage, tr } from './i18n';
 export type Role = 'PARTICIPANT' | 'ORGANIZER' | 'ADMIN';
 export type Difficulty = 'FACIL' | 'MEDIA' | 'DIFICIL';
 export type RegStatus = 'CONFIRMADA' | 'LISTA_ESPERA' | 'CANCELADA';
@@ -8,12 +9,18 @@ export interface Route {
   coverImageUrl?: string | null; createdById: string; averageRating?: number | null;
   // Punto de inicio y guía escrita (Fase 5); null si la ruta no los tiene.
   latitude?: number | null; longitude?: number | null; guide?: string | null;
+  // Contenido en catalán (v0.6.0); null si la ruta no lo tiene. El
+  // frontend muestra el catalán cuando el idioma es ca (con fallback
+  // al español) mediante localized() de i18n.ts.
+  descriptionCa?: string | null; guideCa?: string | null;
   _count?: { favorites: number; ratings: number };
   meetups?: { id: string; dateTime: string; meetingPoint: string; status: string }[];
 }
 export interface Registration { id: string; userId: string; status: RegStatus; attendanceConfirmed: boolean }
 export interface Meetup {
   id: string; dateTime: string; meetingPoint: string; totalSpots: number; description?: string | null;
+  // Descripción en catalán (v0.6.0); null si la quedada no la tiene.
+  descriptionCa?: string | null;
   status: 'ABIERTA' | 'COMPLETA' | 'CANCELADA'; cancelCutoffHours: number; organizerId: string;
   organizer: { id: string; name: string }; route: Route; registrations: Registration[];
   attendees: { userId: string; name: string; attendanceConfirmed: boolean }[];
@@ -53,7 +60,20 @@ export async function api<T = unknown>(path: string, method = 'GET', body?: unkn
     // change-password responde 401 si la contraseña actual falla: eso no es una sesión caducada.
     if (res.status === 401 && token && !path.startsWith('/auth/')) onExpired();
     const raw: string = data?.error?.message || 'Algo ha fallado. Vuelve a intentarlo.';
-    throw new ApiError(res.status, raw.replace(/^[a-zA-Z.]+: /, ''));
+    // Los mensajes de la API llegan en español: se pasan por el
+    // diccionario para mostrarlos en catalán cuando el idioma es ca
+    // (los que no están en el diccionario se quedan en español).
+    const stripped = raw.replace(/^[a-zA-Z.]+: /, '');
+    // El mensaje de plazo de cancelación lleva las horas
+    // interpoladas, así que no cabe en el diccionario: se traduce
+    // aquí con el número que trae la API.
+    const closed = stripped.match(/^Ya no se puede cancelar: el plazo de cancelación terminó (\d+) h antes de la quedada$/);
+    if (closed) {
+      throw new ApiError(res.status, getLanguage() === 'ca'
+        ? `Ja no es pot cancel·lar: el termini de cancel·lació va acabar ${closed[1]} h abans de la trobada`
+        : stripped);
+    }
+    throw new ApiError(res.status, tr(stripped));
   }
   return data as T;
 }

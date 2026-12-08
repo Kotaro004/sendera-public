@@ -1,7 +1,7 @@
 # Sendera API — Documentación OpenAPI 3.0
 #
 # Fuente de verdad para el frontend (Fase 4). Esta especificación
-# describe la API tal como está implementada en src/ (v0.5.0).
+# describe la API tal como está implementada en src/ (v0.6.0).
 # Se sirve en GET /openapi.json (JSON) y se explica en GET /docs.
 #
 # Base URL local: http://localhost:3000
@@ -22,7 +22,7 @@
 openapi: 3.0.3
 info:
   title: Sendera API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Plataforma de senderismo y quedadas en Barcelona y Catalunya.
     Usuarios con roles, rutas, quedadas con plazas limitadas y lista
@@ -71,7 +71,7 @@ paths:
                     example: sendera
                   version:
                     type: string
-                    example: 0.5.0
+                    example: 0.6.0
   /openapi.json:
     get:
       tags: [Salud y documentación]
@@ -238,7 +238,7 @@ paths:
     get:
       tags: [Rutas]
       summary: Detalle de una ruta
-      description: Incluye sus quedadas, su creador, contadores y su valoración media (averageRating, null si no hay valoraciones). También sus coordenadas de inicio (latitude, longitude) y su guía (guide), null si no las tiene.
+      description: Incluye sus quedadas, su creador, contadores y su valoración media (averageRating, null si no hay valoraciones). También sus coordenadas de inicio (latitude, longitude) y su guía (guide), null si no las tiene. Desde v0.6.0 también devuelve la descripción y la guía en catalán (descriptionCa, guideCa, null si no las tiene).
       parameters:
         - $ref: '#/components/parameters/IdParam'
       responses:
@@ -1323,6 +1323,14 @@ components:
           type: string
           nullable: true
           description: Guía escrita de la ruta (cómo llegar, recorrido, puntos de interés, dificultad y consejos). null si no tiene.
+        descriptionCa:
+          type: string
+          nullable: true
+          description: Descripción de la ruta en catalán. null si no tiene; el frontend usa la descripción en español como fallback.
+        guideCa:
+          type: string
+          nullable: true
+          description: Guía escrita de la ruta en catalán. null si no tiene; el frontend usa la guía en español como fallback.
         createdById:
           type: string
           format: uuid
@@ -1419,6 +1427,14 @@ components:
           type: string
           maxLength: 20000
           description: Guía escrita de la ruta. Opcional.
+        descriptionCa:
+          type: string
+          maxLength: 5000
+          description: Descripción de la ruta en catalán. Opcional.
+        guideCa:
+          type: string
+          maxLength: 20000
+          description: Guía escrita de la ruta en catalán. Opcional.
     UpdateRouteInput:
       type: object
       description: 'Edición parcial de una ruta (PATCH /routes/{id}): todos los campos son opcionales.'
@@ -1461,6 +1477,12 @@ components:
         guide:
           type: string
           maxLength: 20000
+        descriptionCa:
+          type: string
+          maxLength: 5000
+        guideCa:
+          type: string
+          maxLength: 20000
     RoutePage:
       $ref: '#/components/schemas/PaginatedRouteList'
     PaginatedRouteList:
@@ -1500,6 +1522,10 @@ components:
         description:
           type: string
           nullable: true
+        descriptionCa:
+          type: string
+          nullable: true
+          description: Descripción de la quedada en catalán. null si no tiene; el frontend usa la descripción en español como fallback.
         status:
           $ref: '#/components/schemas/MeetupStatus'
         cancelCutoffHours:
@@ -1604,6 +1630,10 @@ components:
         description:
           type: string
           maxLength: 5000
+        descriptionCa:
+          type: string
+          maxLength: 5000
+          description: Descripción de la quedada en catalán. Opcional.
         cancelCutoffHours:
           type: integer
           minimum: 0
@@ -1625,6 +1655,10 @@ components:
           minimum: 1
           maximum: 200
         description:
+          type: string
+          maxLength: 5000
+          nullable: true
+        descriptionCa:
           type: string
           maxLength: 5000
           nullable: true
@@ -1828,6 +1862,14 @@ components:
           type: string
         message:
           type: string
+        titleCa:
+          type: string
+          nullable: true
+          description: Título de la notificación en catalán. null si no tiene; el frontend usa el título en español como fallback.
+        messageCa:
+          type: string
+          nullable: true
+          description: Mensaje de la notificación en catalán. null si no tiene; el frontend usa el mensaje en español como fallback.
         meetupId:
           type: string
           format: uuid

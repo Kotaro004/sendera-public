@@ -6,12 +6,16 @@ import { Account, SignIn } from './account';
 import { MeetupDetail, MeetupList } from './meetups';
 import { RouteDetail, RouteList } from './routes';
 import { AppContext } from './ui';
+import { getLanguage, setLanguage, tr, type Language } from './i18n';
 
 function App() {
   const [user, setUser] = useState<User | null>(() => readSession()?.user ?? null);
   const [hash, setHash] = useState(location.hash);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [unread, setUnread] = useState(0);
+  const [language, setLanguageState] = useState<Language>(() => getLanguage());
+  const changeLanguage = (next: Language) => { setLanguage(next); setLanguageState(next); };
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
   const timer = useRef<number>(undefined);
   const main = useRef<HTMLElement>(null);
 
@@ -24,7 +28,7 @@ function App() {
   const signIn = (token: string, u: User) => { writeSession({ token, user: u }); setUser(u); location.hash = '#/'; };
 
   useEffect(() => {
-    setExpiredHandler(() => { writeSession(null); setUser(null); location.hash = '#/entrar'; notify('Tu sesión ha caducado. Vuelve a entrar.', false); });
+    setExpiredHandler(() => { writeSession(null); setUser(null); location.hash = '#/entrar'; notify(tr("Tu sesión ha caducado. Vuelve a entrar."), false); });
     const onHash = () => { setHash(location.hash); window.scrollTo(0, 0); main.current?.focus({ preventScroll: true }); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -47,14 +51,15 @@ function App() {
     <AppContext.Provider value={{ user, notify, signIn, signOut }}>
       <header className="top">
         <a className="brand" href="#/"><span className="blaze" aria-hidden="true" />Sendera</a>
-        <nav aria-label="Principal">
-          <a {...link('', '#/')}><LuCalendarDays aria-hidden="true" />Quedadas</a>
-          <a {...link('rutas', '#/rutas')}><LuMap aria-hidden="true" />Rutas</a>
+        <nav aria-label={tr("Principal")}>
+          <a {...link('', '#/')}><LuCalendarDays aria-hidden="true" />{tr("Quedadas")}</a>
+          <a {...link('rutas', '#/rutas')}><LuMap aria-hidden="true" />{tr("Rutas")}</a>
           <a {...link('cuenta', user ? '#/cuenta' : '#/entrar')}>
-            <LuUserRound aria-hidden="true" />{user ? 'Mi cuenta' : 'Entrar'}
-            {unread > 0 && <span className="badge">{unread}<span className="sr"> avisos sin leer</span></span>}
+            <LuUserRound aria-hidden="true" />{user ? tr('Mi cuenta') : tr('Entrar')}
+            {unread > 0 && <span className="badge">{unread}<span className="sr"> {tr('avisos sin leer')}</span></span>}
           </a>
         </nav>
+        <label className="language-picker"><span className="sr">{tr("Idioma")}</span><select aria-label={tr("Idioma")} value={language} onChange={(e) => changeLanguage(e.target.value as Language)}><option value="es">Español</option><option value="ca">Català</option></select></label>
       </header>
       <main ref={main} tabIndex={-1} key={user?.id ?? 'anon'}>{view}</main>
       <div className="toast-area" aria-live="polite">{toast && <div className={`toast${toast.ok ? '' : ' bad'}`}>{toast.text}</div>}</div>

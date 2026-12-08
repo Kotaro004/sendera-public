@@ -74,12 +74,34 @@ export async function sendMail(
   }
 }
 
+export type MailLanguage = 'es' | 'ca';
+
+// Los emails se envían en español por defecto: el idioma del usuario
+// no está guardado en el servidor (vive en el localStorage del
+// navegador), así que quien llama pasa 'ca' solo cuando conoce la
+// preferencia del destinatario. Las plantillas existen en los dos
+// idiomas (v0.6.0).
+
 export async function sendPromotionEmail(
   to: string,
   routeTitle: string,
   dateTime: Date,
   transport?: Transporter,
+  lang: MailLanguage = 'es',
 ): Promise<{ sent: boolean }> {
+  if (lang === 'ca') {
+    return sendMail(
+      {
+        to,
+        subject: `Tens plaça a ${routeTitle}!`,
+        text:
+          `Bones notícies! S'ha alliberat una plaça a la trobada de ${routeTitle} ` +
+          `(${dateTime.toLocaleString('ca-ES')}) i la teva inscripció ha passat de la llista ` +
+          `d'espera a confirmada.\n\nEns veiem a la ruta.\n\n— Sendera`,
+      },
+      transport,
+    );
+  }
   return sendMail(
     {
       to,
@@ -100,7 +122,22 @@ export async function sendReminderEmail(
   dateTime: Date,
   meetingPoint: string,
   transport?: Transporter,
+  lang: MailLanguage = 'es',
 ): Promise<{ sent: boolean }> {
+  if (lang === 'ca') {
+    return sendMail(
+      {
+        to,
+        subject: `Recordatori: ${routeTitle} (${dateTime.toLocaleDateString('ca-ES')})`,
+        text:
+          `Hola ${name},\n\nEt recordem que demà tens la trobada de ${routeTitle}.\n` +
+          `Data: ${dateTime.toLocaleString('ca-ES')}\n` +
+          `Punt de trobada: ${meetingPoint}\n\n` +
+          `Si no pots venir, cancel·la la teva inscripció des de Sendera per alliberar la plaça.\n\n— Sendera`,
+      },
+      transport,
+    );
+  }
   return sendMail(
     {
       to,

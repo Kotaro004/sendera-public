@@ -470,6 +470,9 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(notifs.body.data[0].read).toBe(false);
     expect(notifs.body.data[0].meetupId).toBe(meetup.id);
     expect(notifs.body.data[0].title).toContain('Collserola');
+    // La notificación también lleva su versión en catalán (v0.6.0).
+    expect(notifs.body.data[0].titleCa).toContain('Tens plaça');
+    expect(notifs.body.data[0].messageCa).toContain("llista d'espera");
     const unread = await api.get('/me/notifications/unread-count').set('Authorization', `Bearer ${b.token}`);
     expect(unread.body.unread).toBe(1);
     const unreadC = await api.get('/me/notifications/unread-count').set('Authorization', `Bearer ${c.token}`);
@@ -1105,12 +1108,12 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
 
   it('OpenAPI: /openapi.json es válido y cubre los endpoints (Fase 4)', async () => {
     const health = await api.get('/health');
-    expect(health.body.version).toBe('0.5.0');
+    expect(health.body.version).toBe('0.6.0');
 
     const spec = await api.get('/openapi.json');
     expect(spec.status).toBe(200);
     expect(spec.body.openapi).toMatch(/^3\./);
-    expect(spec.body.info.version).toBe('0.5.0');
+    expect(spec.body.info.version).toBe('0.6.0');
     const paths = Object.keys(spec.body.paths);
     for (const p of [
       '/auth/register',
@@ -1327,6 +1330,142 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(byTitle.get('Montserrat: Funicular de Sant Joan – Sant Jeroni – Monestir')).toBe(41.5888);
   });
 
+  it('el seed crea las 7 rutas con descripción y guía en catalán (v0.6.0)', async () => {
+    await seedDatabase();
+    const res = await api.get('/routes?limit=20');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(7);
+    for (const r of res.body.data as {
+      title: string;
+      descriptionCa: string | null;
+      guideCa: string | null;
+    }[]) {
+      expect(typeof r.descriptionCa).toBe('string');
+      expect(r.descriptionCa!.length).toBeGreaterThan(50);
+      expect(typeof r.guideCa).toBe('string');
+      expect(r.guideCa!.length).toBeGreaterThan(500);
+    }
+    // El título de Montseny ya no tiene la errata (lHome -> l'Home).
+    const titles = res.body.data.map((r: { title: string }) => r.title);
+    expect(titles).toContain("Montseny: Turó de l'Home des de Fontmartina");
+    expect(titles).not.toContain('Montseny: Turó de lHome des de Fontmartina');
+    const montseny = res.body.data.find(
+      (r: { title: string }) => r.title === "Montseny: Turó de l'Home des de Fontmartina",
+    ) as { description: string; descriptionCa: string; guideCa: string };
+    expect(montseny.descriptionCa).toContain("Turó de l'Home");
+    expect(montseny.guideCa).toContain('fageda');
+    // La descripción en español también lleva el apóstrofo (la
+    // migración 20261208161400 corrige la errata que la migración
+    // bilingüe dejó en las BDs que ya existían).
+    expect(montseny.description).toBe(
+      "Ruta al Turó de l'Home, techo del Montseny, por hayedos y crestas con vistas al Pirineo.",
+    );
+    // Ningún campo de ninguna ruta del seed contiene la errata.
+    for (const r of res.body.data as {
+      title: string;
+      description: string;
+      descriptionCa: string | null;
+      guide: string | null;
+      guideCa: string | null;
+    }[]) {
+      for (const field of [r.title, r.description, r.descriptionCa, r.guide, r.guideCa]) {
+        expect(field ?? '').not.toContain('lHome');
+      }
+    }
+    // La guía en catalán conserva la atribución de Wikiloc.
+    const garraf = res.body.data.find(
+      (r: { title: string }) => r.title === 'Garraf: Garraf – Vallcarca – Sitges',
+    ) as { guideCa: string };
+    expect(garraf.guideCa).toContain('Wikiloc');
+    // La quedada del seed lleva su descripción en catalán.
+    const meetups = await api.get('/meetups?limit=10');
+    expect(meetups.body.total).toBe(1);
+    expect(meetups.body.data[0].description).toBe('Quedada por Collserola. Ritmo tranquilo.');
+    expect(meetups.body.data[0].descriptionCa).toBe('Trobada per Collserola. Ritme tranquil.');
+  });
+
+  it('migración 20261208161400: corrige «lHome» en la descripción en español de Montseny', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    // Estado de producción antes de la corrección: título ya
+    // corregido por la migración bilingüe, descripción en español
+    // todavía con la errata.
+    const route = await testPrisma.route.create({
+      data: {
+        title: "Montseny: Turó de l'Home des de Fontmartina",
+        description:
+          'Ruta al Turó de lHome, techo del Montseny, por hayedos y crestas con vistas al Pirineo.',
+        descriptionCa:
+          "Ruta al Turó de l'Home, sostre del Montseny, per fagedes i crestes amb vistes al Pirineu.",
+        zone: 'Montseny',
+        distanceKm: 9,
+        elevationM: 480,
+        durationMin: 270,
+        difficulty: 'MEDIA',
+        terrainType: 'Pista forestal',
+        createdById: org.user.id,
+      },
+    });
+    const sql = fs
+      .readFileSync(
+        path.join(
+          PROJECT_ROOT,
+          'prisma',
+          'migrations',
+          '20261208161400_montseny_description_typo',
+          'migration.sql',
+        ),
+        'utf-8',
+      )
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n');
+    // La migración es idempotente: se ejecuta dos veces.
+    await testPrisma.$executeRawUnsafe(sql);
+    await testPrisma.$executeRawUnsafe(sql);
+    const fixed = await testPrisma.route.findUnique({ where: { id: route.id } });
+    expect(fixed?.description).toBe(
+      "Ruta al Turó de l'Home, techo del Montseny, por hayedos y crestas con vistas al Pirineo.",
+    );
+    // No toca nada más: título, catalán y coordenadas intactos.
+    expect(fixed?.title).toBe("Montseny: Turó de l'Home des de Fontmartina");
+    expect(fixed?.descriptionCa).toBe(
+      "Ruta al Turó de l'Home, sostre del Montseny, per fagedes i crestes amb vistes al Pirineu.",
+    );
+    expect(fixed?.latitude).toBeNull();
+  });
+
+  it('migración 20261208162600: la cuenta de Boris (hello@borismitkov.com) pasa a ORGANIZER', async () => {
+    // Estado de producción: Boris entra con su cuenta PARTICIPANT y no
+    // ve «Programar una quedada»; él pidió ser organizador.
+    const boris = await createUser('Boris Mitkov', 'hello@borismitkov.com', 'PARTICIPANT');
+    const other = await createUser('Otra persona', 'otra@test.local', 'PARTICIPANT');
+    const sql = fs
+      .readFileSync(
+        path.join(
+          PROJECT_ROOT,
+          'prisma',
+          'migrations',
+          '20261208162600_boris_organizer',
+          'migration.sql',
+        ),
+        'utf-8',
+      )
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n');
+    // La migración es idempotente: se ejecuta dos veces.
+    await testPrisma.$executeRawUnsafe(sql);
+    await testPrisma.$executeRawUnsafe(sql);
+    const fixed = await testPrisma.user.findUnique({ where: { id: boris.user.id } });
+    expect(fixed?.role).toBe('ORGANIZER');
+    // No toca a ningún otro usuario.
+    const untouched = await testPrisma.user.findUnique({ where: { id: other.user.id } });
+    expect(untouched?.role).toBe('PARTICIPANT');
+    // Si la cuenta aún no existiera, la migración no falla (0 filas).
+    await testPrisma.user.delete({ where: { id: boris.user.id } });
+    await expect(testPrisma.$executeRawUnsafe(sql)).resolves.toBeDefined();
+  });
+
   it('OpenAPI documenta PATCH /routes/{id} y los campos nuevos', async () => {
     const spec = await api.get('/openapi.json');
     expect(spec.status).toBe(200);
@@ -1335,7 +1474,203 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(routeProps.latitude).toBeDefined();
     expect(routeProps.longitude).toBeDefined();
     expect(routeProps.guide).toBeDefined();
+    expect(routeProps.descriptionCa).toBeDefined();
+    expect(routeProps.guideCa).toBeDefined();
     expect(spec.body.components.schemas.UpdateRouteInput).toBeDefined();
+    expect(spec.body.components.schemas.Meetup.properties.descriptionCa).toBeDefined();
+    expect(spec.body.components.schemas.Notification.properties.titleCa).toBeDefined();
+    expect(spec.body.components.schemas.Notification.properties.messageCa).toBeDefined();
+  });
+
+  it('contenido bilingüe: crear y editar ruta con descriptionCa y guideCa (v0.6.0)', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    const route = await createRoute(org.token, {
+      descriptionCa: 'Ruta circular per Collserola amb vistes a Barcelona.',
+      guideCa: 'Com arribar-hi: amb autobús fins a la Plaça del Tibidabo.',
+    });
+    expect(route.descriptionCa).toBe('Ruta circular per Collserola amb vistes a Barcelona.');
+    expect(route.guideCa).toBe('Com arribar-hi: amb autobús fins a la Plaça del Tibidabo.');
+    // El español queda igual.
+    expect(route.description).toBe('Ruta circular por Collserola con vistas a Barcelona.');
+
+    // Sin catalán, la API devuelve null (el frontend hace el fallback).
+    const plain = await createRoute(org.token, { title: 'Ruta sin catalán' });
+    expect(plain.descriptionCa).toBeNull();
+    expect(plain.guideCa).toBeNull();
+
+    // PATCH parcial con solo el catalán.
+    const edited = await api
+      .patch(`/routes/${route.id}`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ guideCa: 'Guia actualitzada.' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.guideCa).toBe('Guia actualitzada.');
+    expect(edited.body.guide).toBeNull();
+    expect(edited.body.description).toBe('Ruta circular por Collserola con vistas a Barcelona.');
+
+    const detail = await api.get(`/routes/${route.id}`);
+    expect(detail.body.descriptionCa).toBe('Ruta circular per Collserola amb vistes a Barcelona.');
+    expect(detail.body.guideCa).toBe('Guia actualitzada.');
+  });
+
+  it('contenido bilingüe: quedada con descriptionCa (v0.6.0)', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    const route = await createRoute(org.token);
+    const date = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    const res = await api
+      .post('/meetups')
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({
+        routeId: route.id,
+        dateTime: date,
+        meetingPoint: 'Parada FGC Tibidabo',
+        totalSpots: 2,
+        description: 'Quedada por Collserola. Ritmo tranquilo.',
+        descriptionCa: 'Trobada per Collserola. Ritme tranquil.',
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.descriptionCa).toBe('Trobada per Collserola. Ritme tranquil.');
+    expect(res.body.description).toBe('Quedada por Collserola. Ritmo tranquilo.');
+
+    const edited = await api
+      .patch(`/meetups/${res.body.id}`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ descriptionCa: 'Trobada actualitzada.' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.descriptionCa).toBe('Trobada actualitzada.');
+  });
+
+  it('la búsqueda encuentra rutas por el texto en catalán (v0.6.0)', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    await createRoute(org.token, {
+      title: 'Ruta de prueba catalana',
+      descriptionCa: 'Ruta per la fageda amb vistes al Pirineu.',
+      guideCa: 'Com arribar-hi: des de Sant Celoni.',
+    });
+    const byCa = await api.get('/routes?q=fageda');
+    expect(byCa.body.total).toBe(1);
+    const byGuideCa = await api.get('/routes?q=Sant Celoni');
+    expect(byGuideCa.body.total).toBe(1);
+    // La búsqueda en español sigue funcionando.
+    const byEs = await api.get('/routes?q=Collserola');
+    expect(byEs.body.total).toBe(1);
+  });
+
+  it('la migración bilingüe rellena el catalán y corrige el título de Montseny (v0.6.0)', async () => {
+    // Rutas como las que ya existen en producción: sin catalán y,
+    // en Montseny, con el título con la errata.
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    await testPrisma.route.create({
+      data: {
+        title: 'Garraf: Garraf – Vallcarca – Sitges',
+        description: 'Ruta de prueba sin catalán.',
+        zone: 'Garraf',
+        distanceKm: 15.5,
+        elevationM: 575,
+        durationMin: 300,
+        difficulty: 'MEDIA',
+        terrainType: 'Sendero',
+        createdById: org.user.id,
+      },
+    });
+    const montseny = await testPrisma.route.create({
+      data: {
+        title: 'Montseny: Turó de lHome des de Fontmartina',
+        description: 'Ruta de prueba sin catalán.',
+        zone: 'Montseny',
+        distanceKm: 9,
+        elevationM: 480,
+        durationMin: 270,
+        difficulty: 'MEDIA',
+        terrainType: 'Pista forestal',
+        createdById: org.user.id,
+      },
+    });
+    // Una quedada con la descripción antigua del seed.
+    const meetup = await testPrisma.meetup.create({
+      data: {
+        routeId: montseny.id,
+        organizerId: org.user.id,
+        dateTime: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        meetingPoint: 'Fontmartina',
+        totalSpots: 2,
+        description: 'Quedada de domingo por Collserola. Ritmo tranquilo.',
+      },
+    });
+    // Y una ruta con otro título, que la migración no debe tocar.
+    const other = await createRoute(org.token, { title: 'Ruta inventada: prueba sin seed' });
+    expect(other.descriptionCa).toBeNull();
+
+    const sql = fs.readFileSync(
+      path.join(PROJECT_ROOT, 'prisma', 'migrations', '20261208160000_bilingual_content', 'migration.sql'),
+      'utf8',
+    );
+    const statements = sql.split(/\n\n(?=UPDATE )/).map((s) => s.trim()).filter((s) => s.startsWith('UPDATE'));
+    expect(statements.length).toBe(8);
+    for (const stmt of statements) {
+      await testPrisma.$executeRawUnsafe(stmt);
+    }
+    // Idempotente: aplicarla otra vez deja los mismos valores.
+    for (const stmt of statements) {
+      await testPrisma.$executeRawUnsafe(stmt);
+    }
+
+    const garraf = await testPrisma.route.findFirst({ where: { title: 'Garraf: Garraf – Vallcarca – Sitges' } });
+    expect(garraf?.descriptionCa).toContain('GR-92');
+    expect(garraf?.guideCa).toContain('Wikiloc');
+    // El español y las coordenadas no se tocan.
+    expect(garraf?.description).toBe('Ruta de prueba sin catalán.');
+    expect(garraf?.latitude).toBeNull();
+
+    const fixed = await testPrisma.route.findUnique({ where: { id: montseny.id } });
+    expect(fixed?.title).toBe("Montseny: Turó de l'Home des de Fontmartina");
+    expect(fixed?.descriptionCa).toContain("Turó de l'Home");
+    expect(fixed?.guideCa).toContain('fageda');
+    expect(await testPrisma.route.findFirst({ where: { title: 'Montseny: Turó de lHome des de Fontmartina' } })).toBeNull();
+
+    const fixedMeetup = await testPrisma.meetup.findUnique({ where: { id: meetup.id } });
+    expect(fixedMeetup?.description).toBe('Quedada por Collserola. Ritmo tranquilo.');
+    expect(fixedMeetup?.descriptionCa).toBe('Trobada per Collserola. Ritme tranquil.');
+
+    const untouched = await testPrisma.route.findUnique({ where: { id: other.id } });
+    expect(untouched?.descriptionCa).toBeNull();
+    expect(untouched?.guideCa).toBeNull();
+  });
+
+  it('registro como ORGANIZER y un ORGANIZER se apunta a la quedada de otro ORGANIZER', async () => {
+    // (1) Registro vía HTTP con role ORGANIZER: la cuenta nace organizadora.
+    const orgA = await register('Marta Test', 'marta-test@example.com', 'ORGANIZER');
+    expect(orgA.user.role).toBe('ORGANIZER');
+    // Registro sin rol -> PARTICIPANT por defecto.
+    const noRole = await api.post('/auth/register').send({
+      name: 'Jordi Test', email: 'jordi-test@example.com', password: 'Test12345!',
+    });
+    expect(noRole.status).toBe(201);
+    expect(noRole.body.user.role).toBe('PARTICIPANT');
+    // ADMIN no se puede pedir en registro -> 400.
+    const bad = await api.post('/auth/register').send({
+      name: 'Malicioso', email: 'malicioso@example.com', password: 'Test12345!', role: 'ADMIN',
+    });
+    expect(bad.status).toBe(400);
+    // La organizadora A crea ruta y quedada de 1 plaza.
+    const route = await createRoute(orgA.token);
+    const meetup = await createMeetup(orgA.token, route.id, 1);
+    // (2) Otro ORGANIZER se apunta a la quedada ajena -> CONFIRMADA.
+    const orgB = await createUser('Núria Test', 'nuria-test@example.com', 'ORGANIZER');
+    const join = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${orgB.token}`)
+      .send({});
+    expect(join.status).toBe(201);
+    expect(join.body.status).toBe('CONFIRMADA');
+    // Con la quedada completa, un tercer ORGANIZER entra en lista de espera.
+    const orgC = await createUser('Pol Test', 'pol-test@example.com', 'ORGANIZER');
+    const wait = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${orgC.token}`)
+      .send({});
+    expect(wait.status).toBe(201);
+    expect(wait.body.status).toBe('LISTA_ESPERA');
   });
 
   it('rate limiting en /auth', async () => {

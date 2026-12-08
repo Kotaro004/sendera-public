@@ -82,6 +82,7 @@ export async function createMeetup(input: CreateMeetupInput, organizerId: string
       meetingPoint: input.meetingPoint,
       totalSpots: input.totalSpots,
       description: input.description,
+      descriptionCa: input.descriptionCa,
       ...(input.cancelCutoffHours !== undefined ? { cancelCutoffHours: input.cancelCutoffHours } : {}),
     },
     include: {
@@ -167,6 +168,7 @@ export async function updateMeetup(
     if (input.meetingPoint !== undefined) data.meetingPoint = input.meetingPoint;
     if (input.totalSpots !== undefined) data.totalSpots = input.totalSpots;
     if (input.description !== undefined) data.description = input.description;
+    if (input.descriptionCa !== undefined) data.descriptionCa = input.descriptionCa;
     if (input.cancelCutoffHours !== undefined) data.cancelCutoffHours = input.cancelCutoffHours;
 
     await tx.meetup.update({ where: { id }, data });

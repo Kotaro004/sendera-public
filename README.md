@@ -22,7 +22,12 @@ OpenAPI (`docs/openapi.yaml`, servida en `GET /openapi.json` y
 ## Qué hace en la Fase 1, la Fase 2, la Fase 3, la Fase 4 y la Fase 5
 
 - **Auth:** registro y login con contraseña hasheada (bcrypt) y JWT.
-  Roles: `PARTICIPANT`, `ORGANIZER`, `ADMIN`. Rate limiting por IP
+  Roles: `PARTICIPANT`, `ORGANIZER`, `ADMIN`. El formulario de
+  registro permite elegir entre participar u organizar quedadas
+  (`role` opcional: `PARTICIPANT` por defecto, `ORGANIZER` si se
+  elige; `ADMIN` no se puede pedir en registro). Un organizador
+  puede apuntarse a las quedadas de otros organizadores como
+  cualquier participante. Rate limiting por IP
   en `/auth` (por defecto 30 peticiones/minuto; 429 `RATE_LIMITED`).
   En producción (`NODE_ENV=production`) el servidor no arranca si
   `JWT_SECRET` falta o es débil (menos de 32 caracteres).
@@ -39,6 +44,23 @@ OpenAPI (`docs/openapi.yaml`, servida en `GET /openapi.json` y
   párrafos. El organizador creador o un `ADMIN` puede editar la
   ruta (`PATCH /routes/:id`, parcial). Las 7 rutas del seed ya
   llevan coordenadas verificadas y guía escrita.
+- **Contenido bilingüe español/catalán (v0.6.0):** el frontend tiene
+  un selector Español/Català (arriba a la derecha; se guarda en
+  `localStorage` como `sendera.language`). La interfaz se traduce
+  con el diccionario de `web/src/i18n.ts` y los mensajes de error
+  de la API se pasan por ese mismo diccionario antes de mostrarse.
+  El contenido lleva los dos idiomas: la ruta tiene
+  `descriptionCa` y `guideCa`, la quedada `descriptionCa` y la
+  notificación `titleCa`/`messageCa` (todos opcionales; la API
+  devuelve ambos y el frontend muestra el catalán cuando el idioma
+  es `ca`, con fallback al español si el catalán está vacío). El
+  título de la ruta no se traduce: es un topónimo. El formulario de
+  crear/editar ruta y el de quedada permiten escribir la versión
+  catalana. La búsqueda `?q=` también busca en `descriptionCa` y
+  `guideCa`. Los emails de promoción y recordatorio existen en los
+  dos idiomas (`lang` en `sendPromotionEmail`/`sendReminderEmail`);
+  por defecto se envían en español porque el idioma del usuario no
+  está guardado en el servidor.
 - **Quedadas (meetups):** listar y crear (solo `ORGANIZER` / `ADMIN`).
   Fecha, punto de encuentro, plazas totales y estado
   (`ABIERTA` / `COMPLETA` / `CANCELADA`). El organizador creador o
@@ -281,6 +303,24 @@ redactadas con palabras propias; los datos de Garraf, La Mola,
 Vallvidrera–Tibidabo y Funicular de Sant Joan son orientativos y
 proceden de rutas públicas de Wikiloc (wikiloc.com).
 
+## Migración de contenido bilingüe (v0.6.0)
+
+`prisma/migrations/20261208160000_bilingual_content/migration.sql`
+añade las columnas `descriptionCa` y `guideCa` a `routes`,
+`descriptionCa` a `meetups` y `titleCa`/`messageCa` a
+`notifications`, y es una **migración de datos** (no solo de
+esquema): rellena la descripción y la guía en catalán de las 7
+rutas del seed con `UPDATE … WHERE title = …`, corrige el título
+de Montseny (`Turó de lHome` → `Turó de l'Home`) y la descripción
+de la quedada de ejemplo (decía «domingo» y la quedada es un
+martes; en español queda «Quedada por Collserola. Ritmo
+tranquilo.» y en catalán «Trobada per Collserola. Ritme
+tranquil.»). Es **idempotente** y **no falla si una fila no
+existe**. No toca los valores en español (salvo esas dos erratas)
+ni las coordenadas. Los textos catalanes viven en
+`src/lib/routeGuides.ts`, que es la única fuente: el seed y esta
+migración usan los mismos valores.
+
 ## Prueba end-to-end (E2E)
 
 ```bash
@@ -318,7 +358,7 @@ comentarios (crear, validar, listar, borrar con 403/404) y subida
 de portada (403, sin archivo 400, tipo no válido `INVALID_FILE`,
 ruta inexistente 404, subida correcta y foto servida en
 `/uploads/`). Y las novedades de la Fase 5 (sección 18): versión
-0.5.0 en `/health`, crear ruta con coordenadas y guía y verlas en
+0.6.0 en `/health`, crear ruta con coordenadas y guía y verlas en
 el detalle, `PATCH /routes/:id` (la creadora edita, otra
 organizadora 403, participante 403, sin token 401, inexistente
 404, latitud/longitud fuera de rango 400, los campos no enviados
@@ -326,7 +366,10 @@ quedan igual), OpenAPI con el `PATCH` y los campos nuevos, la CSP
 permite las teselas de Esri y sigue limitando los scripts
 a `'self'`, y el frontend compilado incluye el mapa (Leaflet con
 teselas de Esri, contenedor `.route-map` y CSS de Leaflet)
-y la guía.
+y la guía. Y el contenido bilingüe (sección 19): versión 0.6.0
+en `/health`, crear y editar ruta y quedada con `descriptionCa` /
+`guideCa`, búsqueda por texto solo en catalán y el bundle con el
+diccionario en catalán.
 Resultado verificado en esta VM: **197 PASS, 0 FAIL**.
 
 Nota: el E2E registra los mismos emails del seed, así que hay que
@@ -454,7 +497,7 @@ Comprobar que responde (no necesita BD):
 
 ```bash
 curl http://localhost:3000/health
-# {"status":"ok","service":"sendera","version":"0.5.0"}
+# {"status":"ok","service":"sendera","version":"0.6.0"}
 ```
 
 Producción (compilar y arrancar):

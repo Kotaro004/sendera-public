@@ -51,7 +51,7 @@ export const SEED_EMAILS = [
 export const SEED_ROUTE_TITLES = [
   'Collserola: Tibidabo - Vallvidrera',
   'Montserrat: Sant Jeroni des de Monistrol',
-  "Montseny: Turó de lHome des de Fontmartina",
+  "Montseny: Turó de l'Home des de Fontmartina",
   // Nuevas en Fase 3, con datos orientativos de rutas públicas de Wikiloc.
   'Garraf: Garraf – Vallcarca – Sitges',
   'Sant Llorenç del Munt: La Mola por el Camí dels Monjos',
@@ -147,16 +147,16 @@ export async function seedDatabase(): Promise<void> {
   });
   await prisma.route.create({
     data: {
-      title: "Montseny: Turó de lHome des de Fontmartina",
+      title: "Montseny: Turó de l'Home des de Fontmartina",
       description:
-        'Ruta al Turó de lHome, techo del Montseny, por hayedos y crestas con vistas al Pirineo.',
+        "Ruta al Turó de l'Home, techo del Montseny, por hayedos y crestas con vistas al Pirineo.",
       zone: 'Montseny',
       distanceKm: 9,
       elevationM: 480,
       durationMin: 270,
       difficulty: 'MEDIA',
       terrainType: 'Pista forestal',
-      ...ROUTE_GUIDES['Montseny: Turó de lHome des de Fontmartina'],
+      ...ROUTE_GUIDES["Montseny: Turó de l'Home des de Fontmartina"],
       createdById: marta.id,
     },
   });
@@ -232,7 +232,8 @@ export async function seedDatabase(): Promise<void> {
       dateTime: date,
       meetingPoint: 'Parada FGC Tibidabo, Barcelona',
       totalSpots: 2,
-      description: 'Quedada de domingo por Collserola. Ritmo tranquilo.',
+      description: 'Quedada por Collserola. Ritmo tranquilo.',
+      descriptionCa: 'Trobada per Collserola. Ritme tranquil.',
     },
   });
 

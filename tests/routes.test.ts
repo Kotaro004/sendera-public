@@ -72,6 +72,23 @@ describe('routes — validación con zod', () => {
   it('rechaza una guía demasiado larga', () => {
     expect(createRouteSchema.safeParse({ ...validRoute, guide: 'x'.repeat(20001) }).success).toBe(false);
   });
+
+  it('acepta descripción y guía en catalán (v0.6.0)', () => {
+    const result = createRouteSchema.safeParse({
+      ...validRoute,
+      descriptionCa: 'Ruta circular per Collserola amb vistes a Barcelona.',
+      guideCa: 'Com arribar-hi: amb autobús fins a la Plaça del Tibidabo.',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rechaza una guía en catalán demasiado larga', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, guideCa: 'x'.repeat(20001) }).success).toBe(false);
+  });
+
+  it('rechaza una descripción en catalán demasiado larga', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, descriptionCa: 'x'.repeat(5001) }).success).toBe(false);
+  });
 });
 
 describe('routes — validación de la edición parcial (PATCH)', () => {
@@ -85,6 +102,14 @@ describe('routes — validación de la edición parcial (PATCH)', () => {
 
   it('acepta solo la guía', () => {
     expect(updateRouteSchema.safeParse({ guide: 'Guía nueva.' }).success).toBe(true);
+  });
+
+  it('acepta solo la guía en catalán', () => {
+    expect(updateRouteSchema.safeParse({ guideCa: 'Guia nova.' }).success).toBe(true);
+  });
+
+  it('acepta solo la descripción en catalán', () => {
+    expect(updateRouteSchema.safeParse({ descriptionCa: 'Descripció nova.' }).success).toBe(true);
   });
 
   it('rechaza una latitud fuera de rango al editar', () => {

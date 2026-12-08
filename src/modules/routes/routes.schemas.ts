@@ -14,6 +14,10 @@ export const createRouteSchema = z.object({
   longitude: z.number().min(-180, 'La longitud debe estar entre -180 y 180').max(180, 'La longitud debe estar entre -180 y 180').optional(),
   // Guía escrita de la ruta (Fase 5), opcional.
   guide: z.string().max(20000, 'La guía no puede superar los 20000 caracteres').optional(),
+  // Contenido en catalán (v0.6.0), opcional; con fallback al español
+  // si está vacío (lo aplica el frontend).
+  descriptionCa: z.string().max(5000).optional(),
+  guideCa: z.string().max(20000, 'La guía en catalán no puede superar los 20000 caracteres').optional(),
 });
 
 export type CreateRouteInput = z.infer<typeof createRouteSchema>;

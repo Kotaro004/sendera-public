@@ -58,7 +58,7 @@
     "e2e": "bash scripts/e2e.sh"
   },
   "type": "commonjs",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   }

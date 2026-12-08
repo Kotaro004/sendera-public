@@ -54,4 +54,67 @@ describe('lib/mail (Fase 4)', () => {
     );
     expect(result.sent).toBe(true);
   });
+
+  it('sendPromotionEmail en catalán usa la plantilla en catalán (v0.6.0)', async () => {
+    const captured: Array<{ subject: string; text: string }> = [];
+    const capturing = {
+      sendMail: async (msg: { subject: string; text: string }) => {
+        captured.push(msg);
+        return { messageId: 'test' };
+      },
+    } as never;
+    const result = await sendPromotionEmail(
+      'aina@test.local',
+      'Collserola: Tibidabo - Vallvidrera',
+      new Date('2026-12-20T09:00:00.000Z'),
+      capturing,
+      'ca',
+    );
+    expect(result.sent).toBe(true);
+    expect(captured).toHaveLength(1);
+    expect(captured[0].subject).toBe('Tens plaça a Collserola: Tibidabo - Vallvidrera!');
+    expect(captured[0].text).toContain("llista d'espera");
+    expect(captured[0].text).not.toContain('lista de espera');
+  });
+
+  it('sendReminderEmail en catalán usa la plantilla en catalán (v0.6.0)', async () => {
+    const captured: Array<{ subject: string; text: string }> = [];
+    const capturing = {
+      sendMail: async (msg: { subject: string; text: string }) => {
+        captured.push(msg);
+        return { messageId: 'test' };
+      },
+    } as never;
+    const result = await sendReminderEmail(
+      'bruno@test.local',
+      'Bruno',
+      'Montserrat: Sant Jeroni',
+      new Date('2026-12-20T09:00:00.000Z'),
+      'Funicular de Sant Joan',
+      capturing,
+      'ca',
+    );
+    expect(result.sent).toBe(true);
+    expect(captured).toHaveLength(1);
+    expect(captured[0].subject).toContain('Recordatori:');
+    expect(captured[0].text).toContain('demà tens la trobada');
+    expect(captured[0].text).toContain('Punt de trobada: Funicular de Sant Joan');
+  });
+
+  it('sendPromotionEmail sin idioma sigue en español por defecto', async () => {
+    const captured: Array<{ subject: string; text: string }> = [];
+    const capturing = {
+      sendMail: async (msg: { subject: string; text: string }) => {
+        captured.push(msg);
+        return { messageId: 'test' };
+      },
+    } as never;
+    await sendPromotionEmail(
+      'aina@test.local',
+      'Collserola: Tibidabo - Vallvidrera',
+      new Date('2026-12-20T09:00:00.000Z'),
+      capturing,
+    );
+    expect(captured[0].subject).toBe('¡Tienes plaza en Collserola: Tibidabo - Vallvidrera!');
+  });
 });

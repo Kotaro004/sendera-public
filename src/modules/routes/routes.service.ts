@@ -14,11 +14,15 @@ export async function listRoutes(
     ...(filters.difficulty ? { difficulty: filters.difficulty as never } : {}),
     // Búsqueda de texto (Fase 3): título, descripción o zona,
     // insensible a mayúsculas. Se combina con los filtros (AND).
+    // Desde v0.6.0 también busca en la descripción y la guía en
+    // catalán, para que una búsqueda en catalán encuentre la ruta.
     ...(filters.q
       ? {
           OR: [
             { title: { contains: filters.q, mode: 'insensitive' } },
             { description: { contains: filters.q, mode: 'insensitive' } },
+            { descriptionCa: { contains: filters.q, mode: 'insensitive' } },
+            { guideCa: { contains: filters.q, mode: 'insensitive' } },
             { zone: { contains: filters.q, mode: 'insensitive' } },
           ],
         }

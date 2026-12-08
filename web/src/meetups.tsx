@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { LuCheck, LuChevronLeft, LuMapPin, LuSearch, LuTrash2 } from 'react-icons/lu';
 import { api, type Meetup, type Page, type RegStatus, type Route } from './api';
 import { Confirm, Empty, Failed, Field, Level, Loading, Pager, Stats, difficultyLabel, formValues, longDate, time, useAction, useApp, useLoad } from './ui';
+import { locale, localized, tr } from './i18n';
 
 const myReg = (m: Meetup, userId?: string) => m.registrations.find((r) => r.userId === userId && r.status !== 'CANCELADA');
 
 function availability(m: Meetup): { text: string; tone: string } {
-  if (m.status === 'CANCELADA') return { text: 'Cancelada', tone: 'off' };
-  if (new Date(m.dateTime) <= new Date()) return { text: 'Ya realizada', tone: 'off' };
+  if (m.status === 'CANCELADA') return { text: tr("Cancelada"), tone: 'off' };
+  if (new Date(m.dateTime) <= new Date()) return { text: tr("Ya realizada"), tone: 'off' };
   const free = m.totalSpots - m.attendees.length;
-  if (m.status !== 'ABIERTA') return { text: 'Inscripción cerrada', tone: 'off' };
+  if (m.status !== 'ABIERTA') return { text: tr("Inscripción cerrada"), tone: 'off' };
   if (free <= 0) {
     const waiting = m.registrations.filter((r) => r.status === 'LISTA_ESPERA').length;
-    return { text: waiting ? `Completa · ${waiting} en espera` : 'Completa · lista de espera', tone: 'full' };
+    return { text: waiting ? `${tr('Completa · ')}${waiting} ${tr('en espera')}` : tr("Completa · lista de espera"), tone: 'full' };
   }
-  return { text: free === 1 ? 'Queda 1 plaza' : `Quedan ${free} plazas`, tone: free <= 2 ? 'few' : 'free' };
+  return { text: free === 1 ? tr("Queda 1 plaza") : `${tr('Quedan')} ${free} ${tr('plazas')}`, tone: free <= 2 ? 'few' : 'free' };
 }
 
 const MINE: Record<RegStatus, string> = { CONFIRMADA: 'Vas', LISTA_ESPERA: 'En lista de espera', CANCELADA: '' };
@@ -27,14 +28,14 @@ function MeetupRow({ m }: { m: Meetup }) {
   return (
     <li>
       <a className="row" href={`#/quedadas/${m.id}`}>
-        <time className="hour" dateTime={m.dateTime}>{time(m.dateTime)}<span className="sr"> del {date.toLocaleDateString('es-ES')}</span></time>
+        <time className="hour" dateTime={m.dateTime}>{time(m.dateTime)}<span className="sr"> {tr("del ")}{date.toLocaleDateString(locale())}</span></time>
         <div className="row-body">
           <h3>{m.route.title}</h3>
           <p className="place"><LuMapPin aria-hidden="true" />{m.meetingPoint}</p>
           <div className="meta"><Level value={m.route.difficulty} /><Stats route={m.route} /></div>
           <p className="row-foot">
             <span className={`spots ${a.tone}`}>{a.text}</span>
-            {mine && <span className="mine"><LuCheck aria-hidden="true" />{MINE[mine.status]}</span>}
+            {mine && <span className="mine"><LuCheck aria-hidden="true" />{tr(MINE[mine.status])}</span>}
           </p>
         </div>
       </a>
@@ -61,27 +62,27 @@ export function MeetupList() {
 
   return (
     <>
-      <h1>Próximas quedadas</h1>
+      <h1>{tr("Próximas quedadas")}</h1>
       <form className="filters" role="search" onSubmit={(e) => set({ q: formValues(e).q.trim() })}>
         <div className="search">
-          <input name="q" type="search" placeholder="Ruta o punto de encuentro" aria-label="Buscar quedadas" />
-          <button className="btn" aria-label="Buscar"><LuSearch aria-hidden="true" /></button>
+          <input name="q" type="search" placeholder={tr("Ruta o punto de encuentro")} aria-label={tr("Buscar quedadas")} />
+          <button className="btn" aria-label={tr("Buscar")}><LuSearch aria-hidden="true" /></button>
         </div>
-        <select aria-label="Zona" value={filters.zone} onChange={(e) => set({ zone: e.target.value })}>
-          <option value="">Todas las zonas</option>
+        <select aria-label={tr("Zona")} value={filters.zone} onChange={(e) => set({ zone: e.target.value })}>
+          <option value="">{tr("Todas las zonas")}</option>
           {zones.data?.map((z) => <option key={z}>{z}</option>)}
         </select>
-        <select aria-label="Dificultad" value={filters.difficulty} onChange={(e) => set({ difficulty: e.target.value })}>
-          <option value="">Cualquier nivel</option>
+        <select aria-label={tr("Dificultad")} value={filters.difficulty} onChange={(e) => set({ difficulty: e.target.value })}>
+          <option value="">{tr("Cualquier nivel")}</option>
           {(['FACIL', 'MEDIA', 'DIFICIL'] as const).map((d) => <option key={d} value={d}>{difficultyLabel(d)}</option>)}
         </select>
       </form>
       {list.error ? <Failed message={list.error} retry={list.reload} />
         : !list.data ? <Loading />
         : !list.data.data.length ? (
-          <Empty title={filtered ? 'Ninguna quedada coincide' : 'Todavía no hay quedadas programadas'}>
-            <p>{filtered ? 'Prueba con otra zona o nivel.' : 'Mientras tanto, echa un vistazo a las rutas.'}</p>
-            {!filtered && <a className="btn" href="#/rutas">Ver rutas</a>}
+          <Empty title={filtered ? tr("Ninguna quedada coincide") : tr("Todavía no hay quedadas programadas")}>
+            <p>{filtered ? tr("Prueba con otra zona o nivel.") : tr("Mientras tanto, echa un vistazo a las rutas.")}</p>
+            {!filtered && <a className="btn" href="#/rutas">{tr("Ver rutas")}</a>}
           </Empty>
         ) : (
           <>
@@ -106,17 +107,19 @@ const localInput = (iso: string) => {
 export function MeetupFields({ m }: { m?: Meetup }) {
   return (
     <>
-      <Field label="Fecha y hora"><input name="dateTime" type="datetime-local" required defaultValue={m && localInput(m.dateTime)} /></Field>
-      <Field label="Punto de encuentro"><input name="meetingPoint" required minLength={3} maxLength={300} defaultValue={m?.meetingPoint} /></Field>
-      <Field label="Plazas"><input name="totalSpots" type="number" required min={1} max={200} defaultValue={m?.totalSpots ?? 12} /></Field>
-      <Field label="Cancelación permitida hasta (horas antes)"><input name="cancelCutoffHours" type="number" required min={0} max={720} defaultValue={m?.cancelCutoffHours ?? 24} /></Field>
-      <Field label="Descripción (opcional)"><textarea name="description" maxLength={5000} rows={3} defaultValue={m?.description ?? ''} /></Field>
+      <Field label={tr("Fecha y hora")}><input name="dateTime" type="datetime-local" required defaultValue={m && localInput(m.dateTime)} /></Field>
+      <Field label={tr("Punto de encuentro")}><input name="meetingPoint" required minLength={3} maxLength={300} defaultValue={m?.meetingPoint} /></Field>
+      <Field label={tr("Plazas")}><input name="totalSpots" type="number" required min={1} max={200} defaultValue={m?.totalSpots ?? 12} /></Field>
+      <Field label={tr("Cancelación permitida hasta (horas antes)")}><input name="cancelCutoffHours" type="number" required min={0} max={720} defaultValue={m?.cancelCutoffHours ?? 24} /></Field>
+      <Field label={tr("Descripción (opcional)")}><textarea name="description" maxLength={5000} rows={3} defaultValue={m?.description ?? ''} /></Field>
+      <Field label={tr("Descripción en catalán (opcional)")}><textarea name="descriptionCa" maxLength={5000} rows={3} defaultValue={m?.descriptionCa ?? ''} /></Field>
     </>
   );
 }
 export const meetupBody = (v: Record<string, string>) => ({
   dateTime: new Date(v.dateTime).toISOString(), meetingPoint: v.meetingPoint,
   totalSpots: Number(v.totalSpots), cancelCutoffHours: Number(v.cancelCutoffHours), description: v.description,
+  descriptionCa: v.descriptionCa?.trim() ? v.descriptionCa : undefined,
 });
 
 function Comments({ meetupId }: { meetupId: string }) {
@@ -126,17 +129,17 @@ function Comments({ meetupId }: { meetupId: string }) {
   const list = useLoad(() => api<Page<{ id: string; text: string; createdAt: string; user: { id: string; name: string } }>>(`/meetups/${meetupId}/comments?limit=20&page=${page}`), [meetupId, page]);
   return (
     <section>
-      <h2>Comentarios</h2>
+      <h2>{tr("Comentarios")}</h2>
       {list.error ? <Failed message={list.error} retry={list.reload} /> : !list.data ? <Loading rows={1} /> : (
         <>
-          {!list.data.data.length && <p className="muted">Nadie ha comentado todavía. Pregunta lo que necesites saber antes de ir.</p>}
+          {!list.data.data.length && <p className="muted">{tr("Nadie ha comentado todavía. Pregunta lo que necesites saber antes de ir.")}</p>}
           <ul className="plain">
             {list.data.data.map((c) => (
               <li key={c.id} className="comment">
-                <div><strong>{c.user.name}</strong> <span className="muted">{new Date(c.createdAt).toLocaleDateString('es-ES')}</span><p>{c.text}</p></div>
+                <div><strong>{c.user.name}</strong> <span className="muted">{new Date(c.createdAt).toLocaleDateString(locale())}</span><p>{c.text}</p></div>
                 {user && (user.id === c.user.id || user.role === 'ADMIN') && (
-                  <button className="btn icon" aria-label={`Borrar el comentario de ${c.user.name}`} disabled={busy}
-                    onClick={() => run(async () => { await api(`/meetups/${meetupId}/comments/${c.id}`, 'DELETE'); list.reload(); return 'Comentario borrado.'; })}>
+                  <button className="btn icon" aria-label={`${tr('Borrar el comentario de ')}${c.user.name}`} disabled={busy}
+                    onClick={() => run(async () => { await api(`/meetups/${meetupId}/comments/${c.id}`, 'DELETE'); list.reload(); return tr("Comentario borrado."); })}>
                     <LuTrash2 aria-hidden="true" />
                   </button>
                 )}
@@ -149,12 +152,12 @@ function Comments({ meetupId }: { meetupId: string }) {
       {user ? (
         <form className="stack" onSubmit={(e) => {
           const form = e.currentTarget; const { text } = formValues(e);
-          run(async () => { await api(`/meetups/${meetupId}/comments`, 'POST', { text }); form.reset(); list.reload(); return 'Comentario publicado.'; });
+          run(async () => { await api(`/meetups/${meetupId}/comments`, 'POST', { text }); form.reset(); list.reload(); return tr("Comentario publicado."); });
         }}>
-          <textarea name="text" required maxLength={500} rows={2} aria-label="Tu comentario" placeholder="Escribe un comentario" />
-          <button className="btn" disabled={busy}>Publicar comentario</button>
+          <textarea name="text" required maxLength={500} rows={2} aria-label={tr("Tu comentario")} placeholder={tr("Escribe un comentario")} />
+          <button className="btn" disabled={busy}>{tr("Publicar comentario")}</button>
         </form>
-      ) : <p><a href="#/entrar">Entra</a> para comentar.</p>}
+      ) : <p><a href="#/entrar">{tr("Entra")}</a> {tr("para comentar.")}</p>}
     </section>
   );
 }
@@ -178,7 +181,7 @@ export function MeetupDetail({ id }: { id: string }) {
 
   return (
     <article className="detail">
-      <a className="back" href="#/"><LuChevronLeft aria-hidden="true" />Quedadas</a>
+      <a className="back" href="#/"><LuChevronLeft aria-hidden="true" />{tr("Quedadas")}</a>
       <header className="sign">
         <p className="sign-when"><span className="sign-hour">{time(m.dateTime)}</span><span>{longDate(m.dateTime)}</span></p>
         <h1>{m.route.title}</h1>
@@ -188,58 +191,58 @@ export function MeetupDetail({ id }: { id: string }) {
 
       <div className="action">
         <p>
-          <strong className={`spots ${a.tone}`}>{mine?.status === 'CONFIRMADA' ? 'Tienes plaza' : mine ? 'Estás en lista de espera' : a.text}</strong>
-          {live && <span className="muted">{mine?.status === 'LISTA_ESPERA' ? 'Si se libera una plaza, pasas automáticamente.' : canCancel ? `Puedes cancelar hasta el ${longDate(cutoff.toISOString())} a las ${time(cutoff.toISOString())}.` : 'El plazo para cancelar ya ha terminado.'}</span>}
+          <strong className={`spots ${a.tone}`}>{mine?.status === 'CONFIRMADA' ? tr("Tienes plaza") : mine ? tr("Estás en lista de espera") : a.text}</strong>
+          {live && <span className="muted">{mine?.status === 'LISTA_ESPERA' ? tr("Si se libera una plaza, pasas automáticamente.") : canCancel ? `${tr('Puedes cancelar hasta el ')}${longDate(cutoff.toISOString())}${tr(' a las ')}${time(cutoff.toISOString())}.` : tr("El plazo para cancelar ya ha terminado.")}</span>}
         </p>
         <div className="buttons">
-          {live && !user && <a className="btn primary" href="#/entrar">Entrar para apuntarme</a>}
+          {live && !user && <a className="btn primary" href="#/entrar">{tr("Entrar para apuntarme")}</a>}
           {live && user && !mine && m.status === 'ABIERTA' && (
-            <button className="btn primary" disabled={busy} onClick={() => act(`/meetups/${id}/registrations`, 'POST', (r) => r.status === 'CONFIRMADA' ? '¡Apuntado! Tienes plaza.' : 'Estás en la lista de espera.')}>
-              {m.attendees.length >= m.totalSpots ? 'Unirme a la lista de espera' : 'Apuntarme'}
+            <button className="btn primary" disabled={busy} onClick={() => act(`/meetups/${id}/registrations`, 'POST', (r) => r.status === 'CONFIRMADA' ? tr("¡Apuntado! Tienes plaza.") : tr("Estás en la lista de espera."))}>
+              {m.attendees.length >= m.totalSpots ? tr("Unirme a la lista de espera") : tr("Apuntarme")}
             </button>
           )}
           {live && mine?.status === 'CONFIRMADA' && (mine.attendanceConfirmed
-            ? <span className="mine"><LuCheck aria-hidden="true" />Asistencia confirmada</span>
-            : <button className="btn primary" disabled={busy} onClick={() => act(`/meetups/${id}/registrations/me/confirm`, 'POST', () => 'Asistencia confirmada.')}>Confirmar asistencia</button>)}
-          {live && mine && canCancel && <Confirm label="Cancelar inscripción" question="¿Perder tu sitio?" busy={busy} onConfirm={() => act(`/meetups/${id}/registrations/me`, 'DELETE', () => 'Inscripción cancelada.')} />}
+            ? <span className="mine"><LuCheck aria-hidden="true" />{tr("Asistencia confirmada")}</span>
+            : <button className="btn primary" disabled={busy} onClick={() => act(`/meetups/${id}/registrations/me/confirm`, 'POST', () => tr("Asistencia confirmada"))}>{tr("Confirmar asistencia")}</button>)}
+          {live && mine && canCancel && <Confirm label={tr("Cancelar inscripción")} question={tr("¿Perder tu sitio?")} busy={busy} onConfirm={() => act(`/meetups/${id}/registrations/me`, 'DELETE', () => tr("Inscripción cancelada."))} />}
         </div>
       </div>
 
-      {m.description && <p className="prose">{m.description}</p>}
+      {localized(m.description, m.descriptionCa) && <p className="prose">{localized(m.description, m.descriptionCa)}</p>}
       <section>
-        <h2>La ruta</h2>
-        {m.route.coverImageUrl && <img className="cover" src={m.route.coverImageUrl} alt={`Foto de ${m.route.title}`} />}
-        <p className="prose">{m.route.description}</p>
+        <h2>{tr("La ruta")}</h2>
+        {m.route.coverImageUrl && <img className="cover" src={m.route.coverImageUrl} alt={`${tr('Foto de ')}${m.route.title}`} />}
+        <p className="prose">{localized(m.route.description, m.route.descriptionCa)}</p>
         <p className="muted">{m.route.zone} · {m.route.terrainType} · Organiza {m.organizer.name}</p>
-        <a href={`#/rutas/${m.route.id}`}>Ver ficha y valoraciones de la ruta</a>
+        <a href={`#/rutas/${m.route.id}`}>{tr("Ver ficha y valoraciones de la ruta")}</a>
       </section>
       <section>
-        <h2>Quién va <span className="count">{m.attendees.length} de {m.totalSpots}</span></h2>
+        <h2>{tr("Quién va")} <span className="count">{m.attendees.length} de {m.totalSpots}</span></h2>
         {m.attendees.length ? (
           <ul className="people">
-            {m.attendees.map((p) => <li key={p.userId}>{p.name}{p.attendanceConfirmed && <><LuCheck aria-hidden="true" /><span className="sr"> (confirmado)</span></>}</li>)}
+            {m.attendees.map((p) => <li key={p.userId}>{p.name}{p.attendanceConfirmed && <><LuCheck aria-hidden="true" /><span className="sr"> ({tr("confirmado")})</span></>}</li>)}
           </ul>
-        ) : <p className="muted">Aún no se ha apuntado nadie.</p>}
+        ) : <p className="muted">{tr("Aún no se ha apuntado nadie.")}</p>}
       </section>
       <Comments meetupId={id} />
 
       {manages && m.status !== 'CANCELADA' && (
         <section>
-          <h2>Gestionar quedada</h2>
+          <h2>{tr("Gestionar quedada")}</h2>
           {editing ? (
             <form className="stack" onSubmit={(e) => {
               const body: Record<string, unknown> = meetupBody(formValues(e));
               // La API rechaza fechas pasadas: solo se envía si ha cambiado.
               if (localInput(body.dateTime as string) === localInput(m.dateTime)) delete body.dateTime;
-              run(async () => { await api(`/meetups/${id}`, 'PATCH', body); setEditing(false); reload(); return 'Quedada actualizada.'; });
+              run(async () => { await api(`/meetups/${id}`, 'PATCH', body); setEditing(false); reload(); return tr("Quedada actualizada."); });
             }}>
               <MeetupFields m={m} />
-              <div className="buttons"><button className="btn primary" disabled={busy}>Guardar cambios</button><button type="button" className="btn" onClick={() => setEditing(false)}>Descartar</button></div>
+              <div className="buttons"><button className="btn primary" disabled={busy}>{tr("Guardar cambios")}</button><button type="button" className="btn" onClick={() => setEditing(false)}>{tr("Descartar")}</button></div>
             </form>
           ) : (
             <div className="buttons">
-              <button className="btn" onClick={() => setEditing(true)}>Editar quedada</button>
-              <Confirm label="Cancelar quedada" question="Se cancelarán todas las inscripciones." busy={busy} onConfirm={() => act(`/meetups/${id}/cancel`, 'POST', () => 'Quedada cancelada.')} />
+              <button className="btn" onClick={() => setEditing(true)}>{tr("Editar quedada")}</button>
+              <Confirm label={tr("Cancelar quedada")} question={tr("Se cancelarán todas las inscripciones.")} busy={busy} onConfirm={() => act(`/meetups/${id}/cancel`, 'POST', () => tr("Quedada cancelada."))} />
             </div>
           )}
         </section>

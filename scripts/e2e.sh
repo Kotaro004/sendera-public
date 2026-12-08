@@ -7,7 +7,7 @@ set -u
 BASE="${1:-http://localhost:3000}"
 # Contraseña que el E2E pone a los usuarios que registra (BD de pruebas,
 # desechable). No es la contraseña del seed: esa sale de SEED_PASSWORD.
-E2E_PASSWORD="${E2E_PASSWORD:-E2eTest1234!}"
+E2E_PASSWORD='e2e-test-password-123'
 PASS=0
 FAIL=0
 
@@ -65,7 +65,7 @@ ROUTE1=$(echo "$BODY" | jq -r '.id')
 call POST /routes "$TOKEN_ORG" '{"title":"Montserrat: Sant Jeroni des de Monistrol","description":"Subida clásica a Sant Jeroni, el punto más alto de Montserrat, con vistas al Pirineo y al mar.","zone":"Montserrat","distanceKm":10.2,"elevationM":720,"durationMin":300,"difficulty":"DIFICIL","terrainType":"Sendero de montaña"}'
 expect_code 201 "crear ruta Montserrat"
 ROUTE2=$(echo "$BODY" | jq -r '.id')
-call POST /routes "$TOKEN_ORG" '{"title":"Montseny: Turó de lHome des de Fontmartina","description":"Ruta al Turó de lHome, techo del Montseny, por hayedos y crestas con vistas al Pirineo.","zone":"Montseny","distanceKm":9,"elevationM":480,"durationMin":270,"difficulty":"MEDIA","terrainType":"Pista forestal"}'
+call POST /routes "$TOKEN_ORG" "{\"title\":\"Montseny: Turó de l'Home des de Fontmartina\",\"description\":\"Ruta al Turó de l'Home, techo del Montseny, por hayedos y crestas con vistas al Pirineo.\",\"zone\":\"Montseny\",\"distanceKm\":9,\"elevationM\":480,\"durationMin\":270,\"difficulty\":\"MEDIA\",\"terrainType\":\"Pista forestal\"}" 
 expect_code 201 "crear ruta Montseny"
 ROUTE3=$(echo "$BODY" | jq -r '.id')
 call GET /routes
@@ -74,7 +74,7 @@ expect_code 200 "listar rutas"
 
 echo "== 5. Quedada con 2 plazas =="
 MEETUP_DATE=$(date -u -d '+14 days' +%Y-%m-%dT09:00:00.000Z)
-call POST /meetups "$TOKEN_ORG" "{\"routeId\":\"$ROUTE1\",\"dateTime\":\"$MEETUP_DATE\",\"meetingPoint\":\"Parada FGC Tibidabo, Barcelona\",\"totalSpots\":2,\"description\":\"Quedada de domingo por Collserola. Ritmo tranquilo.\"}"
+call POST /meetups "$TOKEN_ORG" "{\"routeId\":\"$ROUTE1\",\"dateTime\":\"$MEETUP_DATE\",\"meetingPoint\":\"Parada FGC Tibidabo, Barcelona\",\"totalSpots\":2,\"description\":\"Quedada por Collserola. Ritmo tranquilo.\"}"
 expect_code 201 "crear quedada (2 plazas)"
 MEETUP=$(echo "$BODY" | jq -r '.id')
 expect_field '.totalSpots' '2' "quedada.totalSpots"
@@ -308,7 +308,7 @@ expect_code 401 "admin sin token -> 401"
 
 echo "== 15. Fase 4: /me, cambio de contraseña, asistentes y OpenAPI =="
 call GET /health
-expect_field '.version' '0.5.0' "versión 0.5.0 en /health"
+expect_field '.version' '0.6.0' "versión 0.6.0 en /health"
 call GET "/me" "$TOKEN_JORDI"
 expect_code 200 "GET /me"
 expect_field '.email' 'jordi@sendera.test' "perfil de Jordi"
@@ -339,7 +339,7 @@ echo "$BODY" | grep -q 'sendera.test' && bad "el detalle de la quedada expone em
 # OpenAPI.
 call GET /openapi.json
 expect_code 200 "GET /openapi.json"
-expect_field '.info.version' '0.5.0' "OpenAPI versión 0.5.0"
+expect_field '.info.version' '0.6.0' "OpenAPI versión 0.6.0"
 [ "$(echo "$BODY" | jq -r '.paths | has("/auth/change-password") and has("/routes/{id}/cover") and has("/meetups/{id}/comments") and has("/me") and has("/admin/stats")')" = "true" ] && ok "OpenAPI cubre los endpoints nuevos" || bad "OpenAPI cubre los endpoints nuevos — $BODY"
 DOCS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/docs")
 [ "$DOCS_CODE" = "200" ] && ok "GET /docs (HTTP 200)" || bad "GET /docs (esperado 200, obtenido $DOCS_CODE)"
@@ -452,7 +452,7 @@ expect_code 403 "otra organizadora no puede editar la ruta -> 403"
 # OpenAPI documenta el PATCH.
 call GET /openapi.json
 [ "$(echo "$BODY" | jq -r '.paths["/routes/{id}"] | has("patch")')" = "true" ] && ok "OpenAPI documenta PATCH /routes/{id}" || bad "OpenAPI documenta PATCH /routes/{id} — $BODY"
-[ "$(echo "$BODY" | jq -r '.components.schemas.Route.properties | has("latitude") and has("longitude") and has("guide")')" = "true" ] && ok "OpenAPI: Route tiene latitude, longitude y guide" || bad "OpenAPI: Route tiene latitude, longitude y guide — $BODY"
+[ "$(echo "$BODY" | jq -r '.components.schemas.Route.properties | has("latitude") and has("longitude") and has("guide") and has("descriptionCa") and has("guideCa")')" = "true" ] && ok "OpenAPI: Route tiene latitude, longitude, guide, descriptionCa y guideCa" || bad "OpenAPI: Route tiene latitude, longitude, guide, descriptionCa y guideCa — $BODY"
 # CSP: las teselas de Esri deben estar permitidas.
 CSP=$(curl -s -D - -o /dev/null "$BASE/health" | grep -i '^content-security-policy:' | tr -d '\r')
 echo "$CSP" | grep -q 'server.arcgisonline.com' && ok "la CSP permite las teselas de Esri" || bad "la CSP permite las teselas de Esri — $CSP"
@@ -469,6 +469,65 @@ echo "$STYLES" | grep -q 'route-map' && ok "styles.css incluye el estilo del map
 MARKER_FILE=$(echo "$APPJS" | grep -o '/marker-icon-[A-Za-z0-9]*\.png' | head -n1)
 [ -n "$MARKER_FILE" ] && MARKER_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$MARKER_FILE") || MARKER_CODE="000"
 [ "$MARKER_CODE" = "200" ] && ok "el icono del marcador de Leaflet se sirve en $MARKER_FILE" || bad "el icono del marcador de Leaflet se sirve (esperado 200, obtenido $MARKER_CODE)"
+
+echo "== 19. Contenido bilingüe (v0.6.0) =="
+# La ruta Montseny creada en la sección 4 no tiene catalán todavía.
+call GET "/routes/$ROUTE3"
+expect_field '.descriptionCa' 'null' "ruta sin catalán -> descriptionCa null"
+expect_field '.guideCa' 'null' "ruta sin guía en catalán -> guideCa null"
+# PATCH con la descripción y la guía en catalán.
+call PATCH "/routes/$ROUTE3" "$TOKEN_ORG" '{"descriptionCa":"Ruta al Turó de l'"'"'Home, sostre del Montseny, per fagedes i crestes.","guideCa":"Com arribar-hi: amb cotxe per la BV-5114 des de Sant Celoni."}'
+expect_code 200 "PATCH con descriptionCa y guideCa"
+expect_field '.descriptionCa' "Ruta al Turó de l'Home, sostre del Montseny, per fagedes i crestes." "descriptionCa guardada"
+expect_field '.guideCa' "Com arribar-hi: amb cotxe per la BV-5114 des de Sant Celoni." "guideCa guardada"
+expect_field '.description' "Ruta al Turó de l'Home, techo del Montseny, por hayedos y crestas con vistas al Pirineo." "la descripción en español queda igual"
+# La búsqueda encuentra la ruta por una palabra solo en catalán.
+call GET "/routes?q=fagedes"
+expect_field '.total' '1' "q=fagedes encuentra la ruta por descriptionCa"
+# Crear con catalán desde el principio.
+call POST /routes "$TOKEN_ORG" '{"title":"Collserola: ruta bilingüe","description":"Ruta de prueba bilingüe.","descriptionCa":"Ruta de prova bilingüe.","zone":"Collserola","distanceKm":5,"elevationM":100,"durationMin":120,"difficulty":"FACIL","terrainType":"Sendero","guideCa":"Guia en català."}'
+expect_code 201 "crear ruta con descriptionCa y guideCa"
+ROUTE_CA=$(echo "$BODY" | jq -r '.id')
+expect_field '.descriptionCa' 'Ruta de prova bilingüe.' "descriptionCa al crear"
+# Quedada con descripción en catalán.
+call POST /meetups "$TOKEN_ORG" "{\"routeId\":\"$ROUTE1\",\"dateTime\":\"$MEETUP_DATE\",\"meetingPoint\":\"Parada FGC Tibidabo, Barcelona\",\"totalSpots\":2,\"description\":\"Quedada por Collserola. Ritmo tranquilo.\",\"descriptionCa\":\"Trobada per Collserola. Ritme tranquil.\"}"
+expect_code 201 "crear quedada con descriptionCa"
+MEETUP_CA=$(echo "$BODY" | jq -r '.id')
+expect_field '.descriptionCa' 'Trobada per Collserola. Ritme tranquil.' "descriptionCa de la quedada"
+call PATCH "/meetups/$MEETUP_CA" "$TOKEN_ORG" '{"descriptionCa":"Trobada actualitzada."}'
+expect_code 200 "PATCH de la quedada con descriptionCa"
+expect_field '.descriptionCa' 'Trobada actualitzada.' "descriptionCa actualizada"
+# El bundle compilado trae el diccionario en catalán.
+echo "$APPJS" | grep -q 'Trobades' && ok "app.js incluye el catalán (Trobades)" || bad "app.js incluye el catalán (Trobades)"
+echo "$APPJS" | grep -q 'sendera.language' && ok "app.js incluye el selector de idioma" || bad "app.js incluye el selector de idioma"
+
+echo "== 20. Registro como organizador y organizador en quedada ajena =="
+call POST /auth/register '' '{"name":"Carla Roca","email":"carla@sendera.test","password":"'"$E2E_PASSWORD"'","role":"ORGANIZER"}'
+expect_code 201 "registro ORGANIZER Carla"
+expect_field '.user.role' 'ORGANIZER' "Carla nace ORGANIZER"
+TOKEN_CARLA=$(echo "$BODY" | jq -r '.token')
+call POST /auth/register '' '{"name":"Marc Soler","email":"marc@sendera.test","password":"'"$E2E_PASSWORD"'"}'
+expect_code 201 "registro sin rol"
+expect_field '.user.role' 'PARTICIPANT' "sin rol -> PARTICIPANT por defecto"
+call POST /auth/register '' '{"name":"Admin Falso","email":"falso@sendera.test","password":"'"$E2E_PASSWORD"'","role":"ADMIN"}'
+expect_code 400 "registro con role ADMIN -> 400"
+# Carla crea ruta y quedada de 1 plaza; Núria (organizadora) se apunta.
+call POST /routes "$TOKEN_CARLA" '{"title":"Collserola: ruta de Carla","description":"Ruta de prueba de Carla.","zone":"Collserola","distanceKm":6,"elevationM":150,"durationMin":150,"difficulty":"FACIL","terrainType":"Sendero"}'
+expect_code 201 "Carla crea una ruta"
+ROUTE_CARLA=$(echo "$BODY" | jq -r '.id')
+call POST /meetups "$TOKEN_CARLA" "{\"routeId\":\"$ROUTE_CARLA\",\"dateTime\":\"$MEETUP_DATE\",\"meetingPoint\":\"Parada FGC Tibidabo, Barcelona\",\"totalSpots\":1,\"description\":\"Quedada de Carla.\"}"
+expect_code 201 "Carla crea una quedada (1 plaza)"
+MEETUP_CARLA=$(echo "$BODY" | jq -r '.id')
+call POST "/meetups/$MEETUP_CARLA/registrations" "$TOKEN_NURIA"
+expect_code 201 "Núria (organizadora) se apunta a la quedada de Carla"
+expect_field '.status' 'CONFIRMADA' "Núria CONFIRMADA en quedada ajena"
+# Con la quedada completa, Marta (organizadora) entra en lista de espera.
+call POST "/meetups/$MEETUP_CARLA/registrations" "$TOKEN_ORG"
+expect_code 201 "Marta se apunta a la quedada completa de Carla"
+expect_field '.status' 'LISTA_ESPERA' "Marta LISTA_ESPERA en quedada ajena"
+# El bundle compilado trae el selector de rol del registro.
+echo "$APPJS" | grep -q 'Tu papel en Sendera' && ok "app.js incluye el selector de rol del registro" || bad "app.js incluye el selector de rol del registro"
+echo "$APPJS" | grep -q 'Organizar quedadas' && ok "app.js incluye la opción de organizar" || bad "app.js incluye la opción de organizar"
 
 echo ""
 echo "Resultado: $PASS PASS, $FAIL FAIL"

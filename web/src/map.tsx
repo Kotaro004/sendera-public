@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
+import { tr } from './i18n';
 // Imágenes del marcador por defecto: al empaquetar con esbuild se
 // copian a public/ y estas importaciones resuelven sus URLs, así el
 // marcador se ve (sin esto Leaflet buscaría las imágenes en una ruta
@@ -36,5 +37,5 @@ export function RouteMap({ latitude, longitude, title }: { latitude: number; lon
     return () => { map.remove(); };
   }, [latitude, longitude, title]);
 
-  return <div ref={ref} className="route-map" role="img" aria-label={`Mapa del punto de inicio de ${title}: latitud ${latitude}, longitud ${longitude}`} />;
+  return <div ref={ref} className="route-map" role="img" aria-label={`${tr('Mapa del punto de inicio de ')}${title}: ${tr('latitud ')}${latitude}, ${tr('longitud ')}${longitude}`} />;
 }

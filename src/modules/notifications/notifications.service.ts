@@ -22,6 +22,13 @@ export async function createPromotionNotification(
         `Se ha liberado una plaza en la quedada de ${routeTitle} ` +
         `(${dateTime.toLocaleString('es-ES')}) y tu inscripción ha pasado ` +
         `de la lista de espera a confirmada.`,
+      // Versión en catalán (v0.6.0): la API devuelve ambos idiomas
+      // y el frontend muestra el catalán cuando el idioma es ca.
+      titleCa: `Tens plaça a ${routeTitle}!`,
+      messageCa:
+        `S'ha alliberat una plaça a la trobada de ${routeTitle} ` +
+        `(${dateTime.toLocaleString('ca-ES')}) i la teva inscripció ha passat ` +
+        `de la llista d'espera a confirmada.`,
       meetupId,
     },
   });

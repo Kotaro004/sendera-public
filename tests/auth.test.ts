@@ -50,6 +50,25 @@ describe('auth — validación con zod', () => {
     expect(result.success).toBe(true);
   });
 
+  it('acepta un registro sin rol (el servicio lo crea PARTICIPANT por defecto)', () => {
+    const result = registerSchema.safeParse({
+      name: 'Boris Mitkov',
+      email: 'boris@example.com',
+      password: 'contraseña-segura-123',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rechaza un registro con rol ADMIN (no se puede pedir en registro)', () => {
+    const result = registerSchema.safeParse({
+      name: 'Boris Mitkov',
+      email: 'boris@example.com',
+      password: 'contraseña-segura-123',
+      role: 'ADMIN',
+    });
+    expect(result.success).toBe(false);
+  });
+
   it('rechaza un login con email inválido', () => {
     const result = loginSchema.safeParse({ email: 'no-es-un-email', password: 'x' });
     expect(result.success).toBe(false);

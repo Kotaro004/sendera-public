@@ -78,6 +78,12 @@ model Route {
   // a paso, puntos de interés, dificultad y consejos. Texto largo,
   // opcional; se muestra en el detalle de la ruta.
   guide     String?
+  // Contenido en catalán (v0.6.0): descripción y guía en catalán,
+  // opcionales. La API devuelve ambos idiomas y el frontend muestra
+  // el catalán cuando el idioma es ca, con fallback al español si
+  // el catalán está vacío. El título no se traduce: es un topónimo.
+  descriptionCa String?
+  guideCa       String?
   createdById  String
   createdBy    User     @relation("RouteCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   meetups      Meetup[]
@@ -102,6 +108,12 @@ model Meetup {
   meetingPoint     String
   totalSpots       Int
   description      String?
+  // Descripción en catalán (v0.6.0), opcional; mismo patrón que en
+  // Route: la API devuelve ambos idiomas y el frontend muestra el
+  // catalán cuando el idioma es ca, con fallback al español.
+  // La quedada no tiene título propio (muestra el de la ruta) y el
+  // punto de encuentro es un topónimo, así que no llevan versión ca.
+  descriptionCa    String?
   status           MeetupStatus @default(ABIERTA)
   // Horas antes de la quedada hasta las que se puede cancelar una
   // inscripción. Por defecto 24 h. 0 = se puede cancelar hasta que empiece.
@@ -180,6 +192,11 @@ model Notification {
   type      String
   title     String
   message   String
+  // Título y mensaje en catalán (v0.6.0), opcionales; mismo patrón
+  // que en Route y Meetup: la API devuelve ambos idiomas y el
+  // frontend muestra el catalán cuando el idioma es ca.
+  titleCa   String?
+  messageCa String?
   meetupId  String?
   meetup    Meetup?  @relation(fields: [meetupId], references: [id], onDelete: SetNull)
   read      Boolean  @default(false)
