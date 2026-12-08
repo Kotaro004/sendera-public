@@ -101,7 +101,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
   });
 
   beforeEach(async () => {
-    await testPrisma.$executeRaw`TRUNCATE "notifications", "comments", "registrations", "favorites", "ratings", "meetups", "routes", "users" RESTART IDENTITY CASCADE`;
+    await testPrisma.$executeRaw`TRUNCATE "notifications", "comments", "proposal_votes", "meetup_proposals", "registrations", "favorites", "ratings", "meetups", "routes", "users" RESTART IDENTITY CASCADE`;
   });
 
   async function register(name: string, email: string, role = 'PARTICIPANT') {
@@ -1108,12 +1108,12 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
 
   it('OpenAPI: /openapi.json es válido y cubre los endpoints (Fase 4)', async () => {
     const health = await api.get('/health');
-    expect(health.body.version).toBe('0.6.0');
+    expect(health.body.version).toBe('0.8.0');
 
     const spec = await api.get('/openapi.json');
     expect(spec.status).toBe(200);
     expect(spec.body.openapi).toMatch(/^3\./);
-    expect(spec.body.info.version).toBe('0.6.0');
+    expect(spec.body.info.version).toBe('0.8.0');
     const paths = Object.keys(spec.body.paths);
     for (const p of [
       '/auth/register',
@@ -1131,6 +1131,9 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
       '/meetups/{meetupId}/registrations/me/confirm',
       '/meetups/{id}/comments',
       '/meetups/{id}/comments/{commentId}',
+      '/meetups/{id}/proposals',
+      '/meetups/{id}/proposals/{proposalId}/vote',
+      '/meetups/{id}/proposals/{proposalId}/cancel',
       '/me',
       '/me/meetups',
       '/me/registrations',
@@ -1382,6 +1385,208 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(meetups.body.total).toBe(1);
     expect(meetups.body.data[0].description).toBe('Quedada por Collserola. Ritmo tranquilo.');
     expect(meetups.body.data[0].descriptionCa).toBe('Trobada per Collserola. Ritme tranquil.');
+  });
+
+  it('el seed crea las 7 rutas con métricas y 2 fotos cada una (v0.8.0)', async () => {
+    await seedDatabase();
+    const res = await api.get('/routes?limit=20');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(7);
+    for (const r of res.body.data as {
+      title: string;
+      driveKm: number | null;
+      driveMinutes: number | null;
+      fuelCostEur: number | null;
+      trailStatus: string | null;
+      foodInfo: string | null;
+      transitNote: string | null;
+    }[]) {
+      expect(typeof r.driveKm, r.title).toBe('number');
+      expect(typeof r.driveMinutes, r.title).toBe('number');
+      expect(typeof r.fuelCostEur, r.title).toBe('number');
+      expect(r.trailStatus, r.title).toBe('ABIERTO');
+      expect(typeof r.foodInfo, r.title).toBe('string');
+      expect(typeof r.transitNote, r.title).toBe('string');
+    }
+    const byTitle = new Map(
+      res.body.data.map((r: { title: string; driveKm: number; driveMinutes: number; fuelCostEur: number; transitMinutes: number | null }) => [r.title, r]),
+    );
+    const garraf = byTitle.get('Garraf: Garraf – Vallcarca – Sitges') as { driveKm: number; driveMinutes: number; fuelCostEur: number; transitMinutes: number };
+    expect(garraf.driveKm).toBe(29.4);
+    expect(garraf.driveMinutes).toBe(31);
+    expect(garraf.fuelCostEur).toBe(6);
+    expect(garraf.transitMinutes).toBe(35);
+    const montseny = byTitle.get("Montseny: Turó de l'Home des de Fontmartina") as { transitMinutes: number | null };
+    expect(montseny.transitMinutes).toBeNull();
+    // El detalle trae la galería: 2 fotos por ruta.
+    const detail = await api.get(`/routes/${(res.body.data[0] as { id: string }).id}`);
+    expect(detail.status).toBe(200);
+    expect(Array.isArray(detail.body.photos)).toBe(true);
+    expect(detail.body.photos.length).toBe(2);
+    for (const p of detail.body.photos as { imageUrl: string; caption: string }[]) {
+      expect(p.imageUrl).toMatch(/^https:\/\/(upload|thumb)\.wikimedia\.org\//);
+      expect(p.caption).toContain('Wikimedia Commons');
+    }
+  });
+
+  it('migración 20261208171001: rellena las métricas y las fotos sin tocar coordenadas ni guías', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    // Estado de producción antes de la migración: rutas con
+    // coordenadas y guía, sin métricas ni fotos.
+    const route = await testPrisma.route.create({
+      data: {
+        title: 'Garraf: Garraf – Vallcarca – Sitges',
+        description: 'Recorrido lineal por el macizo del Garraf.',
+        zone: 'Garraf',
+        distanceKm: 15.5,
+        elevationM: 575,
+        durationMin: 300,
+        difficulty: 'MEDIA',
+        terrainType: 'Sendero',
+        latitude: 41.2548,
+        longitude: 1.90265,
+        guide: 'Guía que no debe tocarse.',
+        createdById: org.user.id,
+      },
+    });
+    const other = await createRoute(org.token, { title: 'Ruta inventada: prueba sin seed' });
+    expect(other.driveKm).toBeNull();
+
+    const sql = fs.readFileSync(
+      path.join(PROJECT_ROOT, 'prisma', 'migrations', '20261208171001_route_metrics_data', 'migration.sql'),
+      'utf8',
+    );
+    // Cada sentencia es una sola línea (los UPDATE van separados
+    // por una línea en blanco; los INSERT van seguidos), así que se
+    // separa por el inicio de cada sentencia, no por líneas en blanco.
+    const statements = sql.split(/\n(?=UPDATE |DELETE |INSERT )/).map((s) => s.trim()).filter((s) => /^(UPDATE|DELETE|INSERT)/.test(s));
+    expect(statements.filter((s) => s.startsWith('UPDATE')).length).toBe(7);
+    expect(statements.filter((s) => s.startsWith('INSERT')).length).toBe(14);
+    for (const stmt of statements) {
+      await testPrisma.$executeRawUnsafe(stmt);
+    }
+    // Idempotente: aplicarla otra vez deja los mismos valores y
+    // las mismas 2 fotos (el DELETE previo evita duplicados).
+    for (const stmt of statements) {
+      await testPrisma.$executeRawUnsafe(stmt);
+    }
+
+    const garraf = await testPrisma.route.findUnique({ where: { id: route.id } });
+    expect(garraf?.driveKm).toBe(29.4);
+    expect(garraf?.driveMinutes).toBe(31);
+    expect(garraf?.transitMinutes).toBe(35);
+    expect(garraf?.fuelCostEur).toBe(6);
+    expect(garraf?.trailStatus).toBe('ABIERTO');
+    expect(garraf?.foodInfo).toContain('Garraf');
+    // Coordenadas y guía intactas.
+    expect(garraf?.latitude).toBe(41.2548);
+    expect(garraf?.longitude).toBe(1.90265);
+    expect(garraf?.guide).toBe('Guía que no debe tocarse.');
+    const photos = await testPrisma.routePhoto.findMany({ where: { routeId: route.id } });
+    expect(photos.length).toBe(2);
+    const untouched = await testPrisma.route.findUnique({ where: { id: other.id } });
+    expect(untouched?.driveKm).toBeNull();
+    expect(untouched?.trailStatus).toBe('ABIERTO');
+  });
+
+  it('PATCH /routes/:id: la creadora edita las métricas; otra organizadora no (403)', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    const other = await createUser('Núria', 'nuria@test.local', 'ORGANIZER');
+    const route = await createRoute(org.token, { title: 'Ruta de prueba con métricas' });
+    const res = await api
+      .patch(`/routes/${route.id}`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ driveKm: 20, driveMinutes: 25, transitMinutes: 40, fuelCostEur: 4, trailStatus: 'PRECAUCION', trailStatusNote: 'Barro tras la lluvia.' });
+    expect(res.status).toBe(200);
+    expect(res.body.driveKm).toBe(20);
+    expect(res.body.driveMinutes).toBe(25);
+    expect(res.body.trailStatus).toBe('PRECAUCION');
+    expect(res.body.trailStatusNote).toBe('Barro tras la lluvia.');
+    const forbidden = await api
+      .patch(`/routes/${route.id}`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ driveKm: 99 });
+    expect(forbidden.status).toBe(403);
+    const invalid = await api
+      .patch(`/routes/${route.id}`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ trailStatus: 'DESCONOCIDO' });
+    expect(invalid.status).toBe(400);
+  });
+
+  it('fotos de las vistas: añadir por URL y por subida, límite de 5, permisos y borrado', async () => {
+    const org = await createUser('Marta', 'marta@test.local', 'ORGANIZER');
+    const other = await createUser('Núria', 'nuria@test.local', 'ORGANIZER');
+    const participant = await createUser('Jordi', 'jordi@test.local', 'PARTICIPANT');
+    const route = await createRoute(org.token, { title: 'Ruta de prueba con fotos' });
+
+    // Sin token -> 401; participante -> 403 (ni siquiera es ORGANIZER).
+    const noToken = await api.post(`/routes/${route.id}/photos`).send({ imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' });
+    expect(noToken.status).toBe(401);
+    const asParticipant = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${participant.token}`)
+      .send({ imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' });
+    expect(asParticipant.status).toBe(403);
+    // Otra organizadora -> 403 (no es la creadora).
+    const asOther = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' });
+    expect(asOther.status).toBe(403);
+    // URL http -> 400.
+    const http = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ imageUrl: 'http://example.com/foto.jpg' });
+    expect(http.status).toBe(400);
+    // Por URL externa: 201.
+    const byUrl = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG', caption: 'Vallcarca.' });
+    expect(byUrl.status).toBe(201);
+    expect(byUrl.body.imageUrl).toContain('wikimedia.org');
+    // Por subida de archivo: 201 y se sirve en /uploads/.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const byUpload = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .attach('photo', png, 'vista.png');
+    expect(byUpload.status).toBe(201);
+    expect(byUpload.body.imageUrl).toMatch(/^\/uploads\/.+\.png$/);
+    const served = await api.get(byUpload.body.imageUrl);
+    expect(served.status).toBe(200);
+    expect(served.headers['content-type']).toContain('image/png');
+    // 3 más por URL hasta 5; la sexta -> 400.
+    for (let i = 0; i < 3; i++) {
+      const r = await api
+        .post(`/routes/${route.id}/photos`)
+        .set('Authorization', `Bearer ${org.token}`)
+        .send({ imageUrl: `https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG?${i}` });
+      expect(r.status).toBe(201);
+    }
+    const sixth = await api
+      .post(`/routes/${route.id}/photos`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' });
+    expect(sixth.status).toBe(400);
+    // Borrar: otra organizadora -> 403; la creadora -> 204.
+    const delForbidden = await api
+      .delete(`/routes/${route.id}/photos/${byUrl.body.id}`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(delForbidden.status).toBe(403);
+    const del = await api
+      .delete(`/routes/${route.id}/photos/${byUrl.body.id}`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(del.status).toBe(204);
+    const detail = await api.get(`/routes/${route.id}`);
+    expect(detail.body.photos.length).toBe(4);
+    // Borrar una foto inexistente -> 404.
+    const delMissing = await api
+      .delete(`/routes/${route.id}/photos/00000000-0000-0000-0000-000000000000`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(delMissing.status).toBe(404);
   });
 
   it('migración 20261208161400: corrige «lHome» en la descripción en español de Montseny', async () => {
@@ -1671,6 +1876,363 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
       .send({});
     expect(wait.status).toBe(201);
     expect(wait.body.status).toBe('LISTA_ESPERA');
+  });
+
+  // v0.7.0: propuestas de cambio de día/hora.
+  it('propuestas de cambio de fecha: crear, votar y resolución por mayoría', async () => {
+    const org = await createUser('Marta Test', 'marta-p@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Test', 'aina-p@test.local');
+    const b = await createUser('Bruno Test', 'bruno-p@test.local');
+    const c = await createUser('Carla Test', 'carla-p@test.local');
+    const d = await createUser('Dídac Test', 'didac-p@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 2);
+    // A y B confirmados; C en lista de espera.
+    for (const u of [a, b]) {
+      const r = await api
+        .post(`/meetups/${meetup.id}/registrations`)
+        .set('Authorization', `Bearer ${u.token}`)
+        .send({});
+      expect(r.status).toBe(201);
+      expect(r.body.status).toBe('CONFIRMADA');
+    }
+    const wait = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${c.token}`)
+      .send({});
+    expect(wait.body.status).toBe('LISTA_ESPERA');
+
+    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+    // La lista de espera no puede proponer -> 403, ni quien no está inscrito.
+    const byWaitlist = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${c.token}`)
+      .send({ proposedDateTime: future });
+    expect(byWaitlist.status).toBe(403);
+    const byOutsider = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${d.token}`)
+      .send({ proposedDateTime: future });
+    expect(byOutsider.status).toBe(403);
+    // Fecha pasada -> 400.
+    const byPast = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: past });
+    expect(byPast.status).toBe(400);
+
+    // A propone: 201, ABIERTA, 2 votantes y su voto SÍ automático.
+    const created = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future, note: '¿Os va mejor el domingo?' });
+    expect(created.status).toBe(201);
+    expect(created.body.status).toBe('ABIERTA');
+    expect(created.body.eligibleCount).toBe(2);
+    expect(created.body.yesCount).toBe(1);
+    expect(created.body.noCount).toBe(0);
+    expect(created.body.votes).toHaveLength(1);
+    const proposalId = created.body.id;
+
+    // Segunda propuesta abierta -> 409.
+    const second = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ proposedDateTime: future });
+    expect(second.status).toBe(409);
+
+    // B vota NO: votan todos (1 SÍ, 1 NO) -> sin mayoría -> RECHAZADA y la fecha no cambia.
+    const voteNo = await api
+      .post(`/meetups/${meetup.id}/proposals/${proposalId}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: false });
+    expect(voteNo.status).toBe(200);
+    expect(voteNo.body.status).toBe('RECHAZADA');
+    expect(voteNo.body.yesCount).toBe(1);
+    expect(voteNo.body.noCount).toBe(1);
+    const detail1 = await api.get(`/meetups/${meetup.id}`);
+    expect(detail1.body.dateTime).toBe(meetup.dateTime);
+    // Votar en una propuesta cerrada -> 400.
+    const voteClosed = await api
+      .post(`/meetups/${meetup.id}/proposals/${proposalId}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: true });
+    expect(voteClosed.status).toBe(400);
+
+    // Nueva propuesta de B: A vota SÍ -> 2 SÍ de 2 -> ACEPTADA y la fecha cambia.
+    const future2 = new Date(Date.now() + 16 * 24 * 60 * 60 * 1000).toISOString();
+    const created2 = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ proposedDateTime: future2 });
+    expect(created2.status).toBe(201);
+    expect(created2.body.status).toBe('ABIERTA');
+    const voteYes = await api
+      .post(`/meetups/${meetup.id}/proposals/${created2.body.id}/vote`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ vote: true });
+    expect(voteYes.status).toBe(200);
+    expect(voteYes.body.status).toBe('ACEPTADA');
+    const detail2 = await api.get(`/meetups/${meetup.id}`);
+    expect(detail2.body.dateTime).toBe(future2);
+    // Notificación de la resolución para cada inscrito (A, B y C).
+    for (const u of [a, b, c]) {
+      const notes = await api.get('/me/notifications').set('Authorization', `Bearer ${u.token}`);
+      expect(notes.status).toBe(200);
+      const types = notes.body.data.map((n: { type: string }) => n.type);
+      expect(types).toContain('PROPOSAL_REJECTED');
+      expect(types).toContain('PROPOSAL_ACCEPTED');
+    }
+  });
+
+  it('propuestas: cambiar el voto y cancelar (solo proponente, organizador o ADMIN)', async () => {
+    const org = await createUser('Marta Test', 'marta-p3@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Test', 'aina-p3@test.local');
+    const b = await createUser('Bruno Test', 'bruno-p3@test.local');
+    const c = await createUser('Carla Test', 'carla-p3@test.local');
+    const d = await createUser('Dídac Test', 'didac-p3@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 3);
+    for (const u of [a, b, c]) {
+      const r = await api
+        .post(`/meetups/${meetup.id}/registrations`)
+        .set('Authorization', `Bearer ${u.token}`)
+        .send({});
+      expect(r.body.status).toBe('CONFIRMADA');
+    }
+    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const created = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future });
+    expect(created.status).toBe(201);
+    const pid = created.body.id;
+    // D (ni inscrito) no puede votar -> 403.
+    const byOutsider = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${d.token}`)
+      .send({ vote: true });
+    expect(byOutsider.status).toBe(403);
+    // B vota NO y cambia a SÍ: el voto se actualiza y la propuesta sigue abierta (2 de 3).
+    const voteNo = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: false });
+    expect(voteNo.status).toBe(200);
+    expect(voteNo.body.status).toBe('ABIERTA');
+    expect(voteNo.body.noCount).toBe(1);
+    const voteYes = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: true });
+    expect(voteYes.status).toBe(200);
+    expect(voteYes.body.status).toBe('ABIERTA');
+    expect(voteYes.body.yesCount).toBe(2);
+    expect(voteYes.body.noCount).toBe(0);
+    expect(voteYes.body.votedCount).toBe(2);
+    // B no puede cancelar la propuesta de A -> 403; el organizador sí.
+    const cancelByB = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/cancel`)
+      .set('Authorization', `Bearer ${b.token}`);
+    expect(cancelByB.status).toBe(403);
+    const cancelByOrg = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/cancel`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(cancelByOrg.status).toBe(200);
+    expect(cancelByOrg.body.status).toBe('CANCELADA');
+    // Votar en una propuesta cancelada -> 400.
+    const voteClosed = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${c.token}`)
+      .send({ vote: true });
+    expect(voteClosed.status).toBe(400);
+  });
+
+  it('propuestas: cancelar la inscripción con la propuesta ya resuelta no cambia nada', async () => {
+    const org = await createUser('Marta Test', 'marta-p4@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Test', 'aina-p4@test.local');
+    const b = await createUser('Bruno Test', 'bruno-p4@test.local');
+    const d = await createUser('Dídac Test', 'didac-p4@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 2);
+    // A y B confirmados; D en lista de espera.
+    for (const u of [a, b]) {
+      const r = await api
+        .post(`/meetups/${meetup.id}/registrations`)
+        .set('Authorization', `Bearer ${u.token}`)
+        .send({});
+      expect(r.body.status).toBe('CONFIRMADA');
+    }
+    const wait = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${d.token}`)
+      .send({});
+    expect(wait.body.status).toBe('LISTA_ESPERA');
+    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const created = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future });
+    expect(created.status).toBe(201);
+    const pid = created.body.id;
+    // B vota NO: votan todos (1 SÍ, 1 NO) -> sin mayoría -> RECHAZADA.
+    const voteNo = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: false });
+    expect(voteNo.body.status).toBe('RECHAZADA');
+    // B cancela su inscripción: D promociona a CONFIRMADA y la
+    // propuesta rechazada no cambia.
+    const cancel = await api
+      .delete(`/meetups/${meetup.id}/registrations/me`)
+      .set('Authorization', `Bearer ${b.token}`);
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.promoted.map((p: { userId: string }) => p.userId)).toContain(d.user.id);
+    const detail = await api.get(`/meetups/${meetup.id}`);
+    const byUser = new Map(
+      detail.body.registrations.map((r: { userId: string; status: string }) => [r.userId, r.status]),
+    );
+    expect(byUser.get(d.user.id)).toBe('CONFIRMADA');
+    const list = await api
+      .get(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`);
+    expect(list.body[0].status).toBe('RECHAZADA');
+  });
+
+  it('propuestas: la salida de un votante re-evalúa la resolución', async () => {
+    const org = await createUser('Marta Test', 'marta-p5@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Test', 'aina-p5@test.local');
+    const b = await createUser('Bruno Test', 'bruno-p5@test.local');
+    const c = await createUser('Carla Test', 'carla-p5@test.local');
+    const d = await createUser('Dídac Test', 'didac-p5@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 3);
+    for (const u of [a, b, c]) {
+      const r = await api
+        .post(`/meetups/${meetup.id}/registrations`)
+        .set('Authorization', `Bearer ${u.token}`)
+        .send({});
+      expect(r.body.status).toBe('CONFIRMADA');
+    }
+    // D en lista de espera (promocionará cuando B cancele).
+    const wait = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${d.token}`)
+      .send({});
+    expect(wait.body.status).toBe('LISTA_ESPERA');
+    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const created = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future });
+    expect(created.status).toBe(201);
+    const pid = created.body.id;
+    // B vota NO: 1 SÍ, 1 NO de 3 -> sigue abierta.
+    const voteNo = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${b.token}`)
+      .send({ vote: false });
+    expect(voteNo.body.status).toBe('ABIERTA');
+    // B cancela su inscripción: su voto se borra, queda [A, C] y D
+    // promociona a CONFIRMADA pero no era votante (conjunto fijo).
+    const cancel = await api
+      .delete(`/meetups/${meetup.id}/registrations/me`)
+      .set('Authorization', `Bearer ${b.token}`);
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.promoted.map((p: { userId: string }) => p.userId)).toContain(d.user.id);
+    const list = await api
+      .get(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`);
+    expect(list.status).toBe(200);
+    expect(list.body[0].status).toBe('ABIERTA');
+    expect(list.body[0].eligibleCount).toBe(2);
+    expect(list.body[0].votedCount).toBe(1);
+    // D, aunque ahora tiene plaza, no puede votar en esta propuesta.
+    const voteByD = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${d.token}`)
+      .send({ vote: true });
+    expect(voteByD.status).toBe(403);
+    // C vota SÍ: votan todos los que quedan (2 SÍ de 2) -> ACEPTADA y cambia la fecha.
+    const voteYes = await api
+      .post(`/meetups/${meetup.id}/proposals/${pid}/vote`)
+      .set('Authorization', `Bearer ${c.token}`)
+      .send({ vote: true });
+    expect(voteYes.status).toBe(200);
+    expect(voteYes.body.status).toBe('ACEPTADA');
+    const detail = await api.get(`/meetups/${meetup.id}`);
+    expect(detail.body.dateTime).toBe(future);
+  });
+
+  it('propuestas: visibilidad y quedada cancelada', async () => {
+    const org = await createUser('Marta Test', 'marta-p6@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Test', 'aina-p6@test.local');
+    const outsider = await createUser('Dídac Test', 'didac-p6@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 1);
+    const reg = await api
+      .post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({});
+    expect(reg.body.status).toBe('CONFIRMADA');
+    // A es la única votante: su propuesta se acepta en el acto.
+    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    const created = await api
+      .post(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future });
+    expect(created.status).toBe(201);
+    expect(created.body.status).toBe('ACEPTADA');
+    const detail = await api.get(`/meetups/${meetup.id}`);
+    expect(detail.body.dateTime).toBe(future);
+    // Quien no está inscrito no ve las propuestas -> 403; el
+    // organizador y la inscrita sí; sin token -> 401.
+    const asOutsider = await api
+      .get(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(asOutsider.status).toBe(403);
+    const asOrg = await api
+      .get(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(asOrg.status).toBe(200);
+    expect(asOrg.body).toHaveLength(1);
+    const asA = await api
+      .get(`/meetups/${meetup.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`);
+    expect(asA.status).toBe(200);
+    const anon = await api.get(`/meetups/${meetup.id}/proposals`);
+    expect(anon.status).toBe(401);
+    // En una quedada cancelada no se puede proponer -> 400.
+    const meetup2 = await createMeetup(org.token, route.id, 1);
+    await api
+      .post(`/meetups/${meetup2.id}/registrations`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({});
+    const cancelled = await api
+      .post(`/meetups/${meetup2.id}/cancel`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(cancelled.status).toBe(200);
+    const onCancelled = await api
+      .post(`/meetups/${meetup2.id}/proposals`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ proposedDateTime: future });
+    expect(onCancelled.status).toBe(400);
+  });
+
+  it('OpenAPI documenta las propuestas de cambio de fecha (v0.7.0)', async () => {
+    const spec = await api.get('/openapi.json');
+    expect(spec.status).toBe(200);
+    expect(spec.body.paths['/meetups/{id}/proposals'].post).toBeDefined();
+    expect(spec.body.paths['/meetups/{id}/proposals'].get).toBeDefined();
+    expect(spec.body.paths['/meetups/{id}/proposals/{proposalId}/vote'].post).toBeDefined();
+    expect(spec.body.paths['/meetups/{id}/proposals/{proposalId}/cancel'].post).toBeDefined();
+    expect(spec.body.components.schemas.MeetupProposal).toBeDefined();
+    expect(spec.body.components.schemas.ProposalVote).toBeDefined();
+    expect(spec.body.components.schemas.CreateProposalInput).toBeDefined();
+    expect(spec.body.components.schemas.VoteProposalInput).toBeDefined();
+    expect(spec.body.components.schemas.ProposalStatus).toBeDefined();
   });
 
   it('rate limiting en /auth', async () => {

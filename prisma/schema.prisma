@@ -24,6 +24,12 @@ enum Difficulty {
   DIFICIL
 }
 
+enum TrailStatus {
+  ABIERTO
+  PRECAUCION
+  CERRADO
+}
+
 enum MeetupStatus {
   ABIERTA
   COMPLETA
@@ -33,6 +39,13 @@ enum MeetupStatus {
 enum RegistrationStatus {
   CONFIRMADA
   LISTA_ESPERA
+  CANCELADA
+}
+
+enum ProposalStatus {
+  ABIERTA
+  ACEPTADA
+  RECHAZADA
   CANCELADA
 }
 
@@ -51,6 +64,8 @@ model User {
   ratings       Rating[]
   comments      Comment[]
   notifications Notification[]
+  proposalsProposed MeetupProposal[] @relation("ProposalProposedBy")
+  proposalVotes     ProposalVote[]
 
   @@map("users")
 }
@@ -84,6 +99,26 @@ model Route {
   // el catalán está vacío. El título no se traduce: es un topónimo.
   descriptionCa String?
   guideCa       String?
+  // Métricas de la ruta (v0.8.0): lo que se mira antes de una
+  // quedada. Distancia y tiempo en coche por carretera desde
+  // Barcelona (Plaça de Catalunya) hasta el punto de inicio,
+  // calculados con OSRM; tiempo en transporte público y cómo
+  // (FGC/Rodalies, datos de los operadores); coste estimado de
+  // gasolina ida y vuelta (7 L/100 km, 1,46 €/L en dic 2026);
+  // comida cerca del inicio; y estado del sendero (si existe y se
+  // puede hacer). Todo opcional y editable por el creador o ADMIN.
+  driveKm        Float?
+  driveMinutes   Int?
+  transitMinutes Int?
+  transitNote    String?
+  transitNoteCa  String?
+  fuelCostEur    Float?
+  foodInfo       String?
+  foodInfoCa     String?
+  trailStatus    TrailStatus @default(ABIERTO)
+  trailStatusNote   String?
+  trailStatusNoteCa String?
+  photos       RoutePhoto[]
   createdById  String
   createdBy    User     @relation("RouteCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   meetups      Meetup[]
@@ -96,6 +131,23 @@ model Route {
   @@index([difficulty])
   @@index([createdById])
   @@map("routes")
+}
+
+// Foto de las vistas de una ruta (v0.8.0): galería en el detalle.
+// imageUrl puede ser un archivo subido (/uploads/...) o una URL
+// externa https (p. ej. Wikimedia Commons). Máximo 5 fotos por
+// ruta; las añade y borra solo el creador de la ruta o un ADMIN.
+model RoutePhoto {
+  id        String   @id @default(uuid())
+  routeId   String
+  route     Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  imageUrl  String
+  caption   String?
+  captionCa String?
+  createdAt DateTime @default(now())
+
+  @@index([routeId])
+  @@map("route_photos")
 }
 
 model Meetup {
@@ -121,6 +173,8 @@ model Meetup {
   registrations    Registration[]
   comments         Comment[]
   notifications    Notification[]
+  // Propuestas de cambio de día/hora (v0.7.0).
+  proposals        MeetupProposal[]
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
@@ -206,6 +260,49 @@ model Notification {
   @@index([userId, read])
   @@index([createdAt])
   @@map("notifications")
+}
+
+// Propuesta de cambio de día/hora de una quedada (v0.7.0). La crea un
+// inscrito con plaza CONFIRMADA; votan los confirmados en ese momento
+// (conjunto fijo en eligibleUserIds: quien se apunta después no vota y
+// la lista de espera no vota). El voto del proponente cuenta como SÍ.
+// Cuando todos los elegibles han votado, la mayoría decide: si SÍ > NO
+// la fecha de la quedada cambia a la propuesta (en la misma transacción).
+model MeetupProposal {
+  id               String         @id @default(uuid())
+  meetupId         String
+  meetup           Meetup         @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  proposedById     String
+  proposedBy       User           @relation("ProposalProposedBy", fields: [proposedById], references: [id], onDelete: Cascade)
+  proposedDateTime DateTime
+  note             String?
+  status           ProposalStatus @default(ABIERTA)
+  // Votantes elegibles: ids de los usuarios con inscripción CONFIRMADA
+  // al crear la propuesta. Conjunto fijo (ver arriba).
+  eligibleUserIds  String[]
+  createdAt        DateTime       @default(now())
+  resolvedAt       DateTime?
+  votes            ProposalVote[]
+
+  @@index([meetupId])
+  @@index([meetupId, status])
+  @@map("meetup_proposals")
+}
+
+model ProposalVote {
+  id         String         @id @default(uuid())
+  proposalId String
+  proposal   MeetupProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vote       Boolean
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  // Un voto por usuario y propuesta; cambiar el voto es un update.
+  @@unique([proposalId, userId])
+  @@index([proposalId])
+  @@map("proposal_votes")
 }
 
 // Comentario en una quedada (Fase 4). Texto corto (máx. 500

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LuCalendarDays, LuMap, LuUserRound } from 'react-icons/lu';
+import { LuCalendarDays, LuMap, LuMoon, LuSun, LuUserRound } from 'react-icons/lu';
 import { api, readSession, setExpiredHandler, writeSession, type User } from './api';
 import { Account, SignIn } from './account';
 import { MeetupDetail, MeetupList } from './meetups';
 import { RouteDetail, RouteList } from './routes';
 import { AppContext } from './ui';
 import { getLanguage, setLanguage, tr, type Language } from './i18n';
+import { applyTheme, getInitialTheme, saveTheme, type Theme } from './theme';
 
 function App() {
   const [user, setUser] = useState<User | null>(() => readSession()?.user ?? null);
@@ -15,6 +16,13 @@ function App() {
   const [unread, setUnread] = useState(0);
   const [language, setLanguageState] = useState<Language>(() => getLanguage());
   const changeLanguage = (next: Language) => { setLanguage(next); setLanguageState(next); };
+  // Modo oscuro (v0.7.0): se aplica al arrancar (también lo pone el
+  // script en línea de index.html, antes del primer pintado).
+  const [theme, setThemeState] = useState<Theme>(() => { const t = getInitialTheme(); applyTheme(t); return t; });
+  const toggleTheme = () => {
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next); saveTheme(next); setThemeState(next);
+  };
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   const timer = useRef<number>(undefined);
   const main = useRef<HTMLElement>(null);
@@ -60,6 +68,9 @@ function App() {
           </a>
         </nav>
         <label className="language-picker"><span className="sr">{tr("Idioma")}</span><select aria-label={tr("Idioma")} value={language} onChange={(e) => changeLanguage(e.target.value as Language)}><option value="es">Español</option><option value="ca">Català</option></select></label>
+        <button className="btn icon theme-toggle" type="button" aria-label={theme === 'dark' ? tr("Cambiar a modo claro") : tr("Cambiar a modo oscuro")} title={theme === 'dark' ? tr("Modo claro") : tr("Modo oscuro")} onClick={toggleTheme}>
+          {theme === 'dark' ? <LuSun aria-hidden="true" /> : <LuMoon aria-hidden="true" />}
+        </button>
       </header>
       <main ref={main} tabIndex={-1} key={user?.id ?? 'anon'}>{view}</main>
       <div className="toast-area" aria-live="polite">{toast && <div className={`toast${toast.ok ? '' : ' bad'}`}>{toast.text}</div>}</div>

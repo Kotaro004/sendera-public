@@ -3,6 +3,11 @@ export type Role = 'PARTICIPANT' | 'ORGANIZER' | 'ADMIN';
 export type Difficulty = 'FACIL' | 'MEDIA' | 'DIFICIL';
 export type RegStatus = 'CONFIRMADA' | 'LISTA_ESPERA' | 'CANCELADA';
 export interface User { id: string; name: string; email: string; role: Role }
+export type TrailStatus = 'ABIERTO' | 'PRECAUCION' | 'CERRADO';
+export interface RoutePhoto {
+  id: string; routeId: string; imageUrl: string;
+  caption?: string | null; captionCa?: string | null; createdAt: string;
+}
 export interface Route {
   id: string; title: string; description: string; zone: string; distanceKm: number;
   elevationM: number; durationMin: number; difficulty: Difficulty; terrainType: string;
@@ -13,6 +18,15 @@ export interface Route {
   // frontend muestra el catalán cuando el idioma es ca (con fallback
   // al español) mediante localized() de i18n.ts.
   descriptionCa?: string | null; guideCa?: string | null;
+  // Métricas (v0.8.0): lo que se mira antes de una quedada. Todo
+  // opcional; null si la ruta no lo tiene. El panel de métricas
+  // oculta la fila del dato que falta.
+  driveKm?: number | null; driveMinutes?: number | null;
+  transitMinutes?: number | null; transitNote?: string | null; transitNoteCa?: string | null;
+  fuelCostEur?: number | null; foodInfo?: string | null; foodInfoCa?: string | null;
+  trailStatus?: TrailStatus | null; trailStatusNote?: string | null; trailStatusNoteCa?: string | null;
+  // Galería de fotos de las vistas (v0.8.0); solo en el detalle.
+  photos?: RoutePhoto[];
   _count?: { favorites: number; ratings: number };
   meetups?: { id: string; dateTime: string; meetingPoint: string; status: string }[];
 }
@@ -26,6 +40,15 @@ export interface Meetup {
   attendees: { userId: string; name: string; attendanceConfirmed: boolean }[];
 }
 export interface Page<T> { data: T[]; page: number; total: number; totalPages: number }
+
+export type ProposalStatus = 'ABIERTA' | 'ACEPTADA' | 'RECHAZADA' | 'CANCELADA';
+export interface ProposalVote { id: string; userId: string; vote: boolean; user: { id: string; name: string } }
+export interface MeetupProposal {
+  id: string; meetupId: string; proposedBy: { id: string; name: string };
+  proposedDateTime: string; note?: string | null; status: ProposalStatus;
+  eligibleUserIds: string[]; createdAt: string; resolvedAt?: string | null;
+  votes: ProposalVote[]; yesCount: number; noCount: number; votedCount: number; eligibleCount: number;
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }

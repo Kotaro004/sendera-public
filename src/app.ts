@@ -14,6 +14,7 @@ import { routesRouter } from './modules/routes/routes.routes';
 import { favoritesRouter } from './modules/favorites/favorites.routes';
 import { ratingsRouter } from './modules/ratings/ratings.routes';
 import { meetupsRouter } from './modules/meetups/meetups.routes';
+import { proposalsRouter } from './modules/proposals/proposals.routes';
 import { registrationsRouter } from './modules/registrations/registrations.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
 import { meRouter } from './modules/me/me.routes';
@@ -31,11 +32,23 @@ export function createApp() {
   // esos visitantes. Luego se usó CARTO, pero ahora exige clave de
   // API y sus teselas llegan como un placeholder de «API KEY
   // REQUIRED». Esri World Street Map no pide clave.)
+  // Desde v0.8.0: la galería de fotos de las vistas carga imágenes
+  // de Wikimedia Commons (upload.wikimedia.org y su CDN de
+  // miniaturas thumb.wikimedia.org), y la previsión del día
+  // (Open-Meteo) se consulta directamente desde el frontend, por
+  // eso api.open-meteo.com va en connect-src.
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
         ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-        'img-src': ["'self'", 'data:', 'https://server.arcgisonline.com'],
+        'img-src': [
+          "'self'",
+          'data:',
+          'https://server.arcgisonline.com',
+          'https://upload.wikimedia.org',
+          'https://thumb.wikimedia.org',
+        ],
+        'connect-src': ["'self'", 'https://api.open-meteo.com'],
       },
     },
   }));
@@ -44,7 +57,7 @@ export function createApp() {
 
   // Salud: para comprobar que el servidor responde sin BD.
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'sendera', version: '0.6.0' });
+    res.json({ status: 'ok', service: 'sendera', version: '0.8.0' });
   });
 
   // Documentación OpenAPI (Fase 4) para el frontend: el archivo
@@ -91,6 +104,8 @@ export function createApp() {
   // Quedadas y sus inscripciones comparten el prefijo /meetups.
   app.use('/meetups', meetupsRouter);
   app.use('/meetups', registrationsRouter);
+  // Propuestas de cambio de día/hora (v0.7.0).
+  app.use('/meetups', proposalsRouter);
   // Comentarios en quedadas (Fase 4).
   app.use('/meetups', commentsRouter);
   app.use('/me', meRouter);

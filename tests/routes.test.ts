@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { createRouteSchema, updateRouteSchema } from '../src/modules/routes/routes.schemas';
+import { createPhotoSchema, createRouteSchema, updateRouteSchema } from '../src/modules/routes/routes.schemas';
 
 // Mock del cliente Prisma: el servicio de rutas solo usa prisma.route.
 // Así el test de creación de ruta no necesita PostgreSQL.
@@ -11,11 +11,17 @@ vi.mock('../src/lib/prisma', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    routePhoto: {
+      count: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+      findFirst: vi.fn(),
+    },
   },
 }));
 
 import { prisma } from '../src/lib/prisma';
-import { createRoute, updateRoute } from '../src/modules/routes/routes.service';
+import { addRoutePhoto, createRoute, deleteRoutePhoto, updateRoute } from '../src/modules/routes/routes.service';
 
 const validRoute = {
   title: 'Collserola: Tibidabo - Vallvidrera',
@@ -88,6 +94,132 @@ describe('routes — validación con zod', () => {
 
   it('rechaza una descripción en catalán demasiado larga', () => {
     expect(createRouteSchema.safeParse({ ...validRoute, descriptionCa: 'x'.repeat(5001) }).success).toBe(false);
+  });
+
+  // Métricas (v0.8.0): todas opcionales, con sus reglas.
+  it('acepta una ruta con todas las métricas', () => {
+    const result = createRouteSchema.safeParse({
+      ...validRoute,
+      driveKm: 29.4,
+      driveMinutes: 31,
+      transitMinutes: 35,
+      transitNote: 'R2 Sud hasta Garraf, 35 min desde Sants.',
+      transitNoteCa: 'R2 Sud fins a Garraf, 35 min des de Sants.',
+      fuelCostEur: 6,
+      foodInfo: 'En Garraf hay restaurantes junto al puerto.',
+      foodInfoCa: 'A Garraf hi ha restaurants al costat del port.',
+      trailStatus: 'ABIERTO',
+      trailStatusNote: 'En invierno puede haber hielo.',
+      trailStatusNoteCa: "A l'hivern hi pot haver gel.",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('acepta una ruta sin métricas (son opcionales)', () => {
+    expect(createRouteSchema.safeParse(validRoute).success).toBe(true);
+  });
+
+  it('rechaza una distancia en coche negativa o cero', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, driveKm: 0 }).success).toBe(false);
+    expect(createRouteSchema.safeParse({ ...validRoute, driveKm: -5 }).success).toBe(false);
+  });
+
+  it('rechaza un tiempo en tren negativo o cero', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, transitMinutes: 0 }).success).toBe(false);
+    expect(createRouteSchema.safeParse({ ...validRoute, transitMinutes: -10 }).success).toBe(false);
+  });
+
+  it('rechaza una gasolina estimada negativa', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, fuelCostEur: -1 }).success).toBe(false);
+  });
+
+  it('rechaza un estado del sendero no permitido', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, trailStatus: 'DESCONOCIDO' }).success).toBe(false);
+  });
+
+  it('rechaza una nota de transporte demasiado larga', () => {
+    expect(createRouteSchema.safeParse({ ...validRoute, transitNote: 'x'.repeat(1001) }).success).toBe(false);
+  });
+
+  it('acepta editar solo las métricas (PATCH parcial)', () => {
+    const result = updateRouteSchema.safeParse({ driveKm: 14.8, driveMinutes: 22, trailStatus: 'PRECAUCION' });
+    expect(result.success).toBe(true);
+  });
+});
+
+describe('routes — fotos de las vistas (v0.8.0)', () => {
+  it('acepta una URL externa https con pie', () => {
+    expect(
+      createPhotoSchema.safeParse({
+        imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG',
+        caption: 'Vallcarca. Foto: Wikimedia Commons (Xufanc), CC BY-SA 3.0',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('acepta una subida (/uploads/...)', () => {
+    expect(
+      createPhotoSchema.safeParse({ imageUrl: '/uploads/123-abc.jpg' }).success,
+    ).toBe(true);
+  });
+
+  it('rechaza una URL http (no https)', () => {
+    expect(
+      createPhotoSchema.safeParse({ imageUrl: 'http://example.com/foto.jpg' }).success,
+    ).toBe(false);
+  });
+
+  it('rechaza un pie demasiado largo', () => {
+    expect(
+      createPhotoSchema.safeParse({ imageUrl: 'https://upload.wikimedia.org/x.jpg', caption: 'x'.repeat(501) }).success,
+    ).toBe(false);
+  });
+
+  it('el creador añade una foto por URL externa', async () => {
+    const route = { id: 'route-1', createdById: 'org-1' };
+    (prisma.route.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(route);
+    (prisma.routePhoto.count as ReturnType<typeof vi.fn>).mockResolvedValue(2);
+    (prisma.routePhoto.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'photo-1', routeId: 'route-1' });
+    const photo = await addRoutePhoto('route-1', { imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' }, { id: 'org-1', role: 'ORGANIZER' });
+    expect(photo.id).toBe('photo-1');
+    expect(prisma.routePhoto.create).toHaveBeenCalledWith({
+      data: { routeId: 'route-1', imageUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG' },
+    });
+  });
+
+  it('otro organizador no puede añadir fotos (403)', async () => {
+    const route = { id: 'route-1', createdById: 'org-1' };
+    (prisma.route.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(route);
+    await expect(
+      addRoutePhoto('route-1', { imageUrl: 'https://upload.wikimedia.org/x.jpg' }, { id: 'org-2', role: 'ORGANIZER' }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('con 5 fotos ya no se puede añadir otra (400)', async () => {
+    const route = { id: 'route-1', createdById: 'org-1' };
+    (prisma.route.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(route);
+    (prisma.routePhoto.count as ReturnType<typeof vi.fn>).mockResolvedValue(5);
+    await expect(
+      addRoutePhoto('route-1', { imageUrl: 'https://upload.wikimedia.org/x.jpg' }, { id: 'org-1', role: 'ORGANIZER' }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('el creador borra una foto', async () => {
+    const route = { id: 'route-1', createdById: 'org-1' };
+    (prisma.route.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(route);
+    (prisma.routePhoto.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'photo-1', imageUrl: 'https://upload.wikimedia.org/x.jpg' });
+    (prisma.routePhoto.delete as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'photo-1' });
+    await deleteRoutePhoto('route-1', 'photo-1', { id: 'org-1', role: 'ORGANIZER' });
+    expect(prisma.routePhoto.delete).toHaveBeenCalledWith({ where: { id: 'photo-1' } });
+  });
+
+  it('borrar una foto inexistente da 404', async () => {
+    const route = { id: 'route-1', createdById: 'org-1' };
+    (prisma.route.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(route);
+    (prisma.routePhoto.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    await expect(
+      deleteRoutePhoto('route-1', 'photo-9', { id: 'org-1', role: 'ORGANIZER' }),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });
 

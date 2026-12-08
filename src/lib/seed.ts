@@ -39,6 +39,7 @@ import crypto from 'node:crypto';
 import { Role } from '@prisma/client';
 import { prisma } from './prisma';
 import { ROUTE_GUIDES } from './routeGuides';
+import { ROUTE_METRICS } from './routeMetrics';
 
 export const SEED_EMAILS = [
   'marta@sendera.test',
@@ -127,6 +128,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'MEDIA',
       terrainType: 'Sendero',
       ...ROUTE_GUIDES['Collserola: Tibidabo - Vallvidrera'],
+      ...ROUTE_METRICS['Collserola: Tibidabo - Vallvidrera'],
+      photos: { create: ROUTE_METRICS['Collserola: Tibidabo - Vallvidrera'].photos },
       createdById: marta.id,
     },
   });
@@ -142,6 +145,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'DIFICIL',
       terrainType: 'Sendero de montaña',
       ...ROUTE_GUIDES['Montserrat: Sant Jeroni des de Monistrol'],
+      ...ROUTE_METRICS['Montserrat: Sant Jeroni des de Monistrol'],
+      photos: { create: ROUTE_METRICS['Montserrat: Sant Jeroni des de Monistrol'].photos },
       createdById: marta.id,
     },
   });
@@ -157,6 +162,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'MEDIA',
       terrainType: 'Pista forestal',
       ...ROUTE_GUIDES["Montseny: Turó de l'Home des de Fontmartina"],
+      ...ROUTE_METRICS["Montseny: Turó de l'Home des de Fontmartina"],
+      photos: { create: ROUTE_METRICS["Montseny: Turó de l'Home des de Fontmartina"].photos },
       createdById: marta.id,
     },
   });
@@ -174,6 +181,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'MEDIA',
       terrainType: 'Sendero',
       ...ROUTE_GUIDES['Garraf: Garraf – Vallcarca – Sitges'],
+      ...ROUTE_METRICS['Garraf: Garraf – Vallcarca – Sitges'],
+      photos: { create: ROUTE_METRICS['Garraf: Garraf – Vallcarca – Sitges'].photos },
       createdById: marta.id,
     },
   });
@@ -189,6 +198,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'FACIL',
       terrainType: 'Sendero',
       ...ROUTE_GUIDES['Sant Llorenç del Munt: La Mola por el Camí dels Monjos'],
+      ...ROUTE_METRICS['Sant Llorenç del Munt: La Mola por el Camí dels Monjos'],
+      photos: { create: ROUTE_METRICS['Sant Llorenç del Munt: La Mola por el Camí dels Monjos'].photos },
       createdById: marta.id,
     },
   });
@@ -204,6 +215,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'MEDIA',
       terrainType: 'Sendero',
       ...ROUTE_GUIDES['Collserola: Baixador de Vallvidrera – Tibidabo – Carretera de les Aigües'],
+      ...ROUTE_METRICS['Collserola: Baixador de Vallvidrera – Tibidabo – Carretera de les Aigües'],
+      photos: { create: ROUTE_METRICS['Collserola: Baixador de Vallvidrera – Tibidabo – Carretera de les Aigües'].photos },
       createdById: marta.id,
     },
   });
@@ -219,6 +232,8 @@ export async function seedDatabase(): Promise<void> {
       difficulty: 'FACIL',
       terrainType: 'Sendero',
       ...ROUTE_GUIDES['Montserrat: Funicular de Sant Joan – Sant Jeroni – Monestir'],
+      ...ROUTE_METRICS['Montserrat: Funicular de Sant Joan – Sant Jeroni – Monestir'],
+      photos: { create: ROUTE_METRICS['Montserrat: Funicular de Sant Joan – Sant Jeroni – Monestir'].photos },
       createdById: marta.id,
     },
   });

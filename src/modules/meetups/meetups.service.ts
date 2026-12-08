@@ -2,6 +2,7 @@ import { prisma } from '../../lib/prisma';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import { promoteWaitlist } from '../registrations/registrations.service';
+import { cancelOpenProposals } from '../proposals/proposals.service';
 import type { CreateMeetupInput, UpdateMeetupInput } from './meetups.schemas';
 
 export type MeetupFilters = {
@@ -210,6 +211,9 @@ export async function cancelMeetup(id: string, user: { id: string; role: string 
       where: { meetupId: id, status: { in: ['CONFIRMADA', 'LISTA_ESPERA'] } },
       data: { status: 'CANCELADA' },
     });
+    // Las propuestas abiertas de cambio de fecha (v0.7.0) se cancelan
+    // también: la quedada ya no se hará.
+    await cancelOpenProposals(tx, id);
     return tx.meetup.update({
       where: { id },
       data: { status: 'CANCELADA' },

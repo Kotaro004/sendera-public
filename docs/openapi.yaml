@@ -1,7 +1,7 @@
 # Sendera API — Documentación OpenAPI 3.0
 #
 # Fuente de verdad para el frontend (Fase 4). Esta especificación
-# describe la API tal como está implementada en src/ (v0.6.0).
+# describe la API tal como está implementada en src/ (v0.8.0).
 # Se sirve en GET /openapi.json (JSON) y se explica en GET /docs.
 #
 # Base URL local: http://localhost:3000
@@ -17,12 +17,12 @@
 # Códigos: VALIDATION_ERROR (400), CANCELLATION_CLOSED (400),
 # INVALID_FILE (400), FILE_TOO_LARGE (400), UPLOAD_ERROR (400),
 # UNAUTHORIZED (401), FORBIDDEN (403), NOT_FOUND (404),
-# CONFLICT / EMAIL_TAKEN / ALREADY_REGISTERED (409),
+# CONFLICT / EMAIL_TAKEN / ALREADY_REGISTERED / PROPOSAL_ALREADY_OPEN (409),
 # RATE_LIMITED (429), INTERNAL_ERROR (500).
 openapi: 3.0.3
 info:
   title: Sendera API
-  version: 0.6.0
+  version: 0.8.0
   description: |
     Plataforma de senderismo y quedadas en Barcelona y Catalunya.
     Usuarios con roles, rutas, quedadas con plazas limitadas y lista
@@ -71,7 +71,7 @@ paths:
                     example: sendera
                   version:
                     type: string
-                    example: 0.6.0
+                    example: 0.8.0
   /openapi.json:
     get:
       tags: [Salud y documentación]
@@ -345,6 +345,111 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /routes/{id}/photos:
+    post:
+      tags: [Rutas]
+      summary: Añadir una foto de las vistas a una ruta
+      description: |
+        Solo el creador de la ruta o un ADMIN. Dos formas: archivo en
+        multipart/form-data (campo `photo`, jpeg, png o webp, máximo
+        5 MB; se guarda en /uploads/...) o URL externa https en JSON
+        ({ imageUrl, caption, captionCa }). Máximo 5 fotos por ruta.
+        En el plan Free de Render el disco es efímero: las fotos
+        subidas se pierden al redeplegar o reiniciar el servicio.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                  description: Imagen jpeg, png o webp (máx. 5 MB).
+                caption:
+                  type: string
+                  maxLength: 500
+                  description: Pie de foto (opcional).
+                captionCa:
+                  type: string
+                  maxLength: 500
+                  description: Pie de foto en catalán (opcional).
+          application/json:
+            schema:
+              type: object
+              required: [imageUrl]
+              properties:
+                imageUrl:
+                  type: string
+                  format: uri
+                  description: URL externa https de la foto (por ejemplo Wikimedia Commons).
+                caption:
+                  type: string
+                  maxLength: 500
+                  description: Pie de foto (opcional).
+                captionCa:
+                  type: string
+                  maxLength: 500
+                  description: Pie de foto en catalán (opcional).
+      responses:
+        '201':
+          description: Foto añadida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutePhoto'
+        '400':
+          description: Falta la imagen o la URL no es https, no es una imagen válida, supera los 5 MB o la ruta ya tiene 5 fotos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                sinImagen:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: La foto debe ser una URL https:// o una subida (/uploads/...)
+                limiteFotos:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: Máximo 5 fotos por ruta
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /routes/{id}/photos/{photoId}:
+    delete:
+      tags: [Rutas]
+      summary: Borrar una foto de las vistas de una ruta
+      description: Solo el creador de la ruta o un ADMIN. Si la foto era un archivo subido, también se borra de disco.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: photoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Foto borrada.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /routes/{id}/favorite:
     get:
       tags: [Rutas]
@@ -603,6 +708,173 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/proposals:
+    post:
+      tags: [Quedadas]
+      summary: Proponer otro día/hora para una quedada
+      description: |
+        Solo quien tiene plaza CONFIRMADA en la quedada. La fecha
+        propuesta debe ser futura y solo puede haber una propuesta
+        ABIERTA por quedada (409 PROPOSAL_ALREADY_OPEN). Los votantes
+        son los CONFIRMADA en ese momento (conjunto fijo); el voto del
+        proponente cuenta automáticamente como SÍ. Cuando todos votan,
+        la mayoría decide: si SÍ > NO la fecha cambia sola.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProposalInput'
+      responses:
+        '201':
+          description: Propuesta creada (puede salir ya ACEPTADA si el proponente es el único votante).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupProposal'
+        '400':
+          description: Fecha pasada o no futura, o quedada cancelada o ya realizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Quien propone no tiene plaza confirmada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Ya hay una propuesta abierta para esta quedada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: PROPOSAL_ALREADY_OPEN
+                  message: Ya hay una propuesta abierta para esta quedada
+    get:
+      tags: [Quedadas]
+      summary: Listar las propuestas de cambio de fecha de una quedada
+      description: Las ven los inscritos (también la lista de espera, que no vota), el organizador y ADMIN.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Propuestas, de la más reciente a la más antigua.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MeetupProposal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El usuario no está inscrito ni organiza la quedada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/proposals/{proposalId}/vote:
+    post:
+      tags: [Quedadas]
+      summary: Votar en una propuesta abierta
+      description: |
+        Solo quienes tenían plaza confirmada al crear la propuesta.
+        El voto se puede cambiar mientras la propuesta siga abierta.
+        Al votar el último votante, la mayoría decide y la propuesta
+        se resuelve (y la fecha cambia si se acepta).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoteProposalInput'
+      responses:
+        '200':
+          description: Voto registrado (la propuesta puede salir ya resuelta).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupProposal'
+        '400':
+          description: La propuesta ya está cerrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El usuario no es votante de esta propuesta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/proposals/{proposalId}/cancel:
+    post:
+      tags: [Quedadas]
+      summary: Cancelar una propuesta abierta
+      description: Solo quien la propuso, el organizador de la quedada o un ADMIN.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Propuesta cancelada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupProposal'
+        '400':
+          description: La propuesta ya está cerrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: El usuario no puede cancelar esta propuesta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           $ref: '#/components/responses/NotFound'
   /meetups/{meetupId}/registrations:
@@ -1221,6 +1493,34 @@ components:
     Difficulty:
       type: string
       enum: [FACIL, MEDIA, DIFICIL]
+    TrailStatus:
+      type: string
+      enum: [ABIERTO, PRECAUCION, CERRADO]
+      description: 'Estado del sendero (v0.8.0): si el sendero existe y se puede hacer.'
+    RoutePhoto:
+      type: object
+      description: Foto de las vistas de una ruta (v0.8.0). imageUrl es una URL externa https (por ejemplo Wikimedia Commons) o un archivo subido (/uploads/...).
+      properties:
+        id:
+          type: string
+          format: uuid
+        routeId:
+          type: string
+          format: uuid
+        imageUrl:
+          type: string
+          description: URL externa https o ruta de archivo subido (/uploads/...).
+        caption:
+          type: string
+          nullable: true
+          description: Pie de foto con atribución (autor y licencia cuando es de Wikimedia Commons). null si no tiene.
+        captionCa:
+          type: string
+          nullable: true
+          description: Pie de foto en catalán. null si no tiene.
+        createdAt:
+          type: string
+          format: date-time
     MeetupStatus:
       type: string
       enum: [ABIERTA, COMPLETA, CANCELADA]
@@ -1331,6 +1631,50 @@ components:
           type: string
           nullable: true
           description: Guía escrita de la ruta en catalán. null si no tiene; el frontend usa la guía en español como fallback.
+        driveKm:
+          type: number
+          nullable: true
+          description: Distancia en coche por carretera desde Barcelona (Plaça de Catalunya) hasta el punto de inicio, en km. null si la ruta no la tiene.
+        driveMinutes:
+          type: integer
+          nullable: true
+          description: Tiempo en coche por carretera desde Barcelona hasta el punto de inicio, en minutos. null si la ruta no lo tiene.
+        transitMinutes:
+          type: integer
+          nullable: true
+          description: Tiempo en transporte público desde Barcelona hasta la estación más cercana, en minutos. null si no hay transporte directo.
+        transitNote:
+          type: string
+          nullable: true
+          description: Cómo llegar en transporte público (línea, estación y duración). null si no hay nota.
+        transitNoteCa:
+          type: string
+          nullable: true
+          description: Cómo llegar en transporte público, en catalán. null si no hay nota.
+        fuelCostEur:
+          type: number
+          nullable: true
+          description: 'Coste estimado de gasolina ida y vuelta, en euros (orientativo: 7 L/100 km y 1,46 €/L, gasolina 95 media en España, dic 2026). null si no hay estimación.'
+        foodInfo:
+          type: string
+          nullable: true
+          description: Comida cerca del inicio (bar, restaurante, tienda) o aviso de que no hay nada y hay que llevar comida y agua. null si no hay nota.
+        foodInfoCa:
+          type: string
+          nullable: true
+          description: Comida cerca del inicio, en catalán. null si no hay nota.
+        trailStatus:
+          type: string
+          enum: [ABIERTO, PRECAUCION, CERRADO]
+          description: Si el sendero existe y se puede hacer. ABIERTO por defecto.
+        trailStatusNote:
+          type: string
+          nullable: true
+          description: Nota del estado del sendero (por ejemplo, hielo o niebla en invierno). null si no hay nota.
+        trailStatusNoteCa:
+          type: string
+          nullable: true
+          description: Nota del estado del sendero, en catalán. null si no hay nota.
         createdById:
           type: string
           format: uuid
@@ -1375,6 +1719,11 @@ components:
             averageRating:
               type: number
               nullable: true
+            photos:
+              type: array
+              description: Galería de fotos de las vistas de la ruta (v0.8.0), en orden de subida.
+              items:
+                $ref: '#/components/schemas/RoutePhoto'
             _count:
               type: object
               properties:
@@ -1435,6 +1784,48 @@ components:
           type: string
           maxLength: 20000
           description: Guía escrita de la ruta en catalán. Opcional.
+        driveKm:
+          type: number
+          exclusiveMinimum: 0
+          description: Distancia en coche por carretera desde Barcelona hasta el punto de inicio, en km. Opcional.
+        driveMinutes:
+          type: integer
+          exclusiveMinimum: 0
+          description: Tiempo en coche por carretera desde Barcelona hasta el punto de inicio, en minutos. Opcional.
+        transitMinutes:
+          type: integer
+          exclusiveMinimum: 0
+          description: Tiempo en transporte público desde Barcelona hasta la estación más cercana, en minutos. Opcional.
+        transitNote:
+          type: string
+          maxLength: 1000
+          description: Cómo llegar en transporte público. Opcional.
+        transitNoteCa:
+          type: string
+          maxLength: 1000
+          description: Cómo llegar en transporte público, en catalán. Opcional.
+        fuelCostEur:
+          type: number
+          minimum: 0
+          description: Coste estimado de gasolina ida y vuelta, en euros. Opcional.
+        foodInfo:
+          type: string
+          maxLength: 2000
+          description: Comida cerca del inicio. Opcional.
+        foodInfoCa:
+          type: string
+          maxLength: 2000
+          description: Comida cerca del inicio, en catalán. Opcional.
+        trailStatus:
+          $ref: '#/components/schemas/TrailStatus'
+        trailStatusNote:
+          type: string
+          maxLength: 1000
+          description: Nota del estado del sendero. Opcional.
+        trailStatusNoteCa:
+          type: string
+          maxLength: 1000
+          description: Nota del estado del sendero, en catalán. Opcional.
     UpdateRouteInput:
       type: object
       description: 'Edición parcial de una ruta (PATCH /routes/{id}): todos los campos son opcionales.'
@@ -1483,6 +1874,38 @@ components:
         guideCa:
           type: string
           maxLength: 20000
+        driveKm:
+          type: number
+          exclusiveMinimum: 0
+        driveMinutes:
+          type: integer
+          exclusiveMinimum: 0
+        transitMinutes:
+          type: integer
+          exclusiveMinimum: 0
+        transitNote:
+          type: string
+          maxLength: 1000
+        transitNoteCa:
+          type: string
+          maxLength: 1000
+        fuelCostEur:
+          type: number
+          minimum: 0
+        foodInfo:
+          type: string
+          maxLength: 2000
+        foodInfoCa:
+          type: string
+          maxLength: 2000
+        trailStatus:
+          $ref: '#/components/schemas/TrailStatus'
+        trailStatusNote:
+          type: string
+          maxLength: 1000
+        trailStatusNoteCa:
+          type: string
+          maxLength: 1000
     RoutePage:
       $ref: '#/components/schemas/PaginatedRouteList'
     PaginatedRouteList:
@@ -1666,6 +2089,98 @@ components:
           type: integer
           minimum: 0
           maximum: 720
+    ProposalStatus:
+      type: string
+      enum: [ABIERTA, ACEPTADA, RECHAZADA, CANCELADA]
+    ProposalVote:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        vote:
+          type: boolean
+          description: true = a favor, false = en contra.
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+    MeetupProposal:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        meetupId:
+          type: string
+          format: uuid
+        proposedBy:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        proposedDateTime:
+          type: string
+          format: date-time
+        note:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/ProposalStatus'
+        eligibleUserIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Votantes elegibles (CONFIRMADA al crear la propuesta).
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        votes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProposalVote'
+        yesCount:
+          type: integer
+        noCount:
+          type: integer
+        votedCount:
+          type: integer
+        eligibleCount:
+          type: integer
+    CreateProposalInput:
+      type: object
+      required: [proposedDateTime]
+      properties:
+        proposedDateTime:
+          type: string
+          format: date-time
+          description: Debe ser futura, en ISO 8601.
+        note:
+          type: string
+          maxLength: 500
+          description: Motivo del cambio. Opcional.
+    VoteProposalInput:
+      type: object
+      required: [vote]
+      properties:
+        vote:
+          type: boolean
+          description: true = a favor, false = en contra.
     MeetupPage:
       type: object
       properties:

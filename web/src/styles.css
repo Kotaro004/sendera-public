@@ -145,3 +145,38 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
   .toast-area { bottom: 1.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.theme-toggle { margin-left: .5rem; }
+
+/* Modo oscuro (v0.7.0): lo activa el interruptor de la cabecera con
+   data-theme="dark" en <html>. Las teselas del mapa se quedan claras
+   (es lo normal en mapas). */
+:root[data-theme="dark"] {
+  --ground: #141a21; --tint: #1e2833; --ink: #e9eef3; --soft: #a9b6c2; --line: #2e3c49;
+  --yellow: #ffd21f; --yellow-press: #eabd00; --red: #ff6b7e; --green: #58c98a;
+  color-scheme: dark;
+}
+:root[data-theme="dark"] ::selection { background: var(--yellow); color: #17222d; }
+:root[data-theme="dark"] ::placeholder { color: #8a97a3; }
+:root[data-theme="dark"] .btn.primary { color: #17222d; }
+:root[data-theme="dark"] .sign { background: #0b0f14; color: #f2f6f9; }
+:root[data-theme="dark"] .sign .place { color: #c3cfda; }
+:root[data-theme="dark"] .sign .meta { border-top-color: #33424f; }
+:root[data-theme="dark"] .sign .bars i { background: #55636f; }
+:root[data-theme="dark"] .sign .bars i.on { background: #fff; }
+:root[data-theme="dark"] .sign ::selection { color: #17222d; }
+:root[data-theme="dark"] .toast { background: #0b0f14; color: #f2f6f9; }
+:root[data-theme="dark"] .badge, :root[data-theme="dark"] .btn.danger.solid, :root[data-theme="dark"] .toast.bad { background: #c81e3a; }
+:root[data-theme="dark"] .spots.few, :root[data-theme="dark"] .spots.full { background: #4a3d06; }
+
+/* Panel de métricas y galería de fotos (v0.8.0). */
+.metrics { margin: 0; display: grid; gap: .5rem; }
+.metric { display: grid; grid-template-columns: 9.5rem 1fr; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.metric dt { font-weight: 600; }
+.metric dd { margin: 0; }
+.gallery { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.gallery img { width: 100%; border-radius: var(--radius); display: block; }
+.gallery p { margin: .4rem 0 0; }
+.gallery .btn { margin-top: .5rem; }
+.weather { font-size: 1.05rem; }
+@media (min-width: 720px) { .gallery { grid-template-columns: 1fr 1fr; } }

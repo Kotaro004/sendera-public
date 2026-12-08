@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import { createPromotionNotification } from '../notifications/notifications.service';
+import { handleVoterCancellation } from '../proposals/proposals.service';
 
 type MeetupRow = {
   id: string;
@@ -182,6 +183,10 @@ export async function cancelRegistration(meetupId: string, userId: string) {
       data: { status: 'CANCELADA' },
     });
     const promoted = await promoteWaitlist(tx, meetupId, meetup.totalSpots);
+    // Si quien cancela votaba en una propuesta abierta de cambio de
+    // fecha (v0.7.0), se borra su voto y se re-evalúa la resolución
+    // con los votantes que quedan.
+    await handleVoterCancellation(tx, meetupId, userId);
     return { cancelled, promoted };
   });
   return {

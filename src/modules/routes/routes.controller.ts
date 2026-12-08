@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { badRequest, notFound } from '../../lib/errors';
 import { parsePagination } from '../../lib/pagination';
 import * as routesService from './routes.service';
+import { createPhotoSchema } from './routes.schemas';
 
 export async function listRoutesHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -81,6 +82,53 @@ export async function uploadCoverHandler(req: Request, res: Response, next: Next
     if (req.file) {
       await fs.promises.unlink(req.file.path).catch(() => undefined);
     }
+    next(err);
+  }
+}
+
+// Añadir una foto de las vistas (v0.8.0). Dos formas:
+// - Archivo en el campo `photo` (multipart/form-data): la URL es
+//   /uploads/<archivo>.
+// - URL externa https en el cuerpo JSON ({ imageUrl, caption, captionCa }).
+// Solo el creador de la ruta o ADMIN (la comprobación vive en el
+// servicio). Máximo 5 fotos por ruta.
+export async function addRoutePhotoHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!req.user) {
+      throw notFound('No autenticado');
+    }
+    const imageUrl = req.file ? `/uploads/${req.file.filename}` : req.body.imageUrl;
+    // safeParse en vez de parse: un ZodError sin convertir sería
+    // un 500; aquí una foto no válida es un 400.
+    const parsed = createPhotoSchema.safeParse({
+      imageUrl,
+      caption: req.body.caption,
+      captionCa: req.body.captionCa,
+    });
+    if (!parsed.success) {
+      throw badRequest(parsed.error.issues[0]?.message ?? 'Foto no válida');
+    }
+    const photo = await routesService.addRoutePhoto(req.params.id, parsed.data, req.user);
+    res.status(201).json(photo);
+  } catch (err) {
+    // Igual que la portada: si multer guardó el archivo y luego
+    // falla (permiso, límite, validación), no dejar huérfanos.
+    if (req.file) {
+      await fs.promises.unlink(req.file.path).catch(() => undefined);
+    }
+    next(err);
+  }
+}
+
+// Borrar una foto de las vistas (v0.8.0). Solo el creador o ADMIN.
+export async function deleteRoutePhotoHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!req.user) {
+      throw notFound('No autenticado');
+    }
+    await routesService.deleteRoutePhoto(req.params.id, req.params.photoId, req.user);
+    res.status(204).send();
+  } catch (err) {
     next(err);
   }
 }

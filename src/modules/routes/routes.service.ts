@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../../lib/prisma';
-import { forbidden, notFound } from '../../lib/errors';
+import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
-import type { CreateRouteInput, UpdateRouteInput } from './routes.schemas';
+import type { CreatePhotoInput, CreateRouteInput, UpdateRouteInput } from './routes.schemas';
+
+/** Máximo de fotos de vistas por ruta (v0.8.0). */
+export const MAX_PHOTOS_PER_ROUTE = 5;
 
 export async function listRoutes(
   filters: { zone?: string; difficulty?: string; q?: string },
@@ -122,6 +125,8 @@ export async function getRouteById(id: string) {
           orderBy: { dateTime: 'asc' },
           select: { id: true, dateTime: true, meetingPoint: true, totalSpots: true, status: true, cancelCutoffHours: true },
         },
+        // Galería de fotos de las vistas (v0.8.0), en orden de subida.
+        photos: { orderBy: { createdAt: 'asc' } },
         _count: { select: { favorites: true, ratings: true } },
       },
     }),
@@ -134,4 +139,56 @@ export async function getRouteById(id: string) {
     return null;
   }
   return { ...route, averageRating: ratingAvg._avg.score };
+}
+
+/**
+ * Fotos de las vistas de una ruta (v0.8.0). Añadir y borrar solo el
+ * organizador creador de la ruta o un ADMIN. Máximo 5 fotos por ruta.
+ * imageUrl puede ser una URL externa https o un archivo subido
+ * (/uploads/...); el controlador valida el esquema.
+ */
+export async function addRoutePhoto(
+  routeId: string,
+  input: CreatePhotoInput,
+  user: { id: string; role: string },
+) {
+  const route = await prisma.route.findUnique({ where: { id: routeId } });
+  if (!route) {
+    throw notFound('Ruta no encontrada');
+  }
+  if (route.createdById !== user.id && user.role !== 'ADMIN') {
+    throw forbidden('Solo el creador de la ruta o un admin puede añadir fotos');
+  }
+  const count = await prisma.routePhoto.count({ where: { routeId } });
+  if (count >= MAX_PHOTOS_PER_ROUTE) {
+    throw badRequest(`Máximo ${MAX_PHOTOS_PER_ROUTE} fotos por ruta`);
+  }
+  return prisma.routePhoto.create({ data: { routeId, ...input } });
+}
+
+export async function deleteRoutePhoto(
+  routeId: string,
+  photoId: string,
+  user: { id: string; role: string },
+) {
+  const route = await prisma.route.findUnique({ where: { id: routeId } });
+  if (!route) {
+    throw notFound('Ruta no encontrada');
+  }
+  if (route.createdById !== user.id && user.role !== 'ADMIN') {
+    throw forbidden('Solo el creador de la ruta o un admin puede borrar fotos');
+  }
+  const photo = await prisma.routePhoto.findFirst({
+    where: { id: photoId, routeId },
+  });
+  if (!photo) {
+    throw notFound('Foto no encontrada');
+  }
+  await prisma.routePhoto.delete({ where: { id: photoId } });
+  // Si era un archivo subido, se borra también de disco para no
+  // acumular fotos huérfanas. Solo se borran archivos bajo /uploads/.
+  if (photo.imageUrl.startsWith('/uploads/')) {
+    const file = path.join(process.cwd(), 'public', 'uploads', photo.imageUrl.replace('/uploads/', ''));
+    await fs.promises.unlink(file).catch(() => undefined);
+  }
 }

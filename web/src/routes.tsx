@@ -3,13 +3,14 @@ import { LuChevronLeft, LuHeart, LuSearch, LuStar } from 'react-icons/lu';
 import { api, type Page, type Route } from './api';
 import { RouteMap } from './map';
 import { MeetupFields, meetupBody } from './meetups';
-import { Empty, Failed, Field, Level, Loading, Pager, Stats, canOrganize, difficultyLabel, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
+import { Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, Stats, canOrganize, difficultyLabel, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
 import { locale, localized, tr } from './i18n';
 
 const levels = () => (['FACIL', 'MEDIA', 'DIFICIL'] as const).map((d) => <option key={d} value={d}>{difficultyLabel(d)}</option>);
 
 /** Cuerpo de crear/editar ruta: números y coordenadas opcionales desde el formulario. */
 const numOpt = (s?: string) => (s && s.trim() !== '' ? Number(s) : undefined);
+const strOpt = (s?: string) => (s && s.trim() !== '' ? s.trim() : undefined);
 const routeBody = (v: Record<string, string>) => ({
   title: v.title,
   description: v.description,
@@ -24,6 +25,18 @@ const routeBody = (v: Record<string, string>) => ({
   longitude: numOpt(v.longitude),
   guide: v.guide?.trim() ? v.guide : undefined,
   guideCa: v.guideCa?.trim() ? v.guideCa : undefined,
+  // Métricas (v0.8.0): todas opcionales, en el formulario.
+  driveKm: numOpt(v.driveKm),
+  driveMinutes: numOpt(v.driveMinutes),
+  transitMinutes: numOpt(v.transitMinutes),
+  transitNote: strOpt(v.transitNote),
+  transitNoteCa: strOpt(v.transitNoteCa),
+  fuelCostEur: numOpt(v.fuelCostEur),
+  foodInfo: strOpt(v.foodInfo),
+  foodInfoCa: strOpt(v.foodInfoCa),
+  trailStatus: v.trailStatus || undefined,
+  trailStatusNote: strOpt(v.trailStatusNote),
+  trailStatusNoteCa: strOpt(v.trailStatusNoteCa),
 });
 
 export function RouteList() {
@@ -66,6 +79,14 @@ export function RouteList() {
           <Field label={tr("Longitud del punto de inicio (opcional)")}><input name="longitude" type="number" step="any" min="-180" max="180" placeholder={tr("p. ej. 2,11907")} /></Field>
           <Field label={tr("Guía de la ruta (opcional)")}><textarea name="guide" rows={5} maxLength={20000} placeholder={tr("Cómo llegar, recorrido paso a paso, puntos de interés, dificultad y consejos. Separa los párrafos con una línea en blanco.")} /></Field>
           <Field label={tr("Guía en catalán (opcional)")}><textarea name="guideCa" rows={5} maxLength={20000} /></Field>
+          <Field label={tr("Distancia en coche (km)")}><input name="driveKm" type="number" step="0.1" min="0.1" placeholder={tr("p. ej. 29,4")} /></Field>
+          <Field label={tr("Tiempo en coche (min)")}><input name="driveMinutes" type="number" min="1" placeholder={tr("p. ej. 31")} /></Field>
+          <Field label={tr("Tiempo en tren (min)")}><input name="transitMinutes" type="number" min="1" placeholder={tr("p. ej. 35")} /></Field>
+          <Field label={tr("Cómo llegar en tren")}><input name="transitNote" maxLength={1000} placeholder={tr("p. ej. R2 Sud hasta Garraf, 35 min desde Sants + 5 min andando")} /></Field>
+          <Field label={tr("Gasolina estimada (€)")}><input name="fuelCostEur" type="number" step="0.5" min="0" placeholder={tr("ida y vuelta")} /></Field>
+          <Field label={tr("Comida cerca")}><textarea name="foodInfo" rows={2} maxLength={2000} placeholder={tr("Bar, restaurante o tienda cerca del inicio, o aviso de que no hay nada y hay que llevar comida y agua.")} /></Field>
+          <Field label={tr("Estado del sendero")}><select name="trailStatus" defaultValue="ABIERTO"><option value="ABIERTO">{tr("Abierto")}</option><option value="PRECAUCION">{tr("Precaución")}</option><option value="CERRADO">{tr("Cerrado")}</option></select></Field>
+          <Field label={tr("Nota del estado")}><input name="trailStatusNote" maxLength={1000} placeholder={tr("p. ej. En invierno puede haber hielo en la cresta.")} /></Field>
           <button className="btn primary" disabled={busy}>{tr("Crear ruta")}</button>
         </form>
       )}
@@ -128,6 +149,47 @@ export function RouteDetail({ id }: { id: string }) {
       </header>
       {r.coverImageUrl && <img className="cover" src={r.coverImageUrl} alt={`${tr('Foto de ')}${r.title}`} />}
       <p className="prose">{localized(r.description, r.descriptionCa)}</p>
+
+      <MetricsPanel route={r} />
+
+      {(r.photos?.length ?? 0) > 0 && (
+        <section>
+          <h2>{tr("Fotos de las vistas")}</h2>
+          <ul className="gallery">
+            {r.photos!.map((p) => (
+              <li key={p.id}>
+                <img src={p.imageUrl} alt={localized(p.caption, p.captionCa) || r.title} loading="lazy" />
+                {localized(p.caption, p.captionCa) && <p className="muted">{localized(p.caption, p.captionCa)}</p>}
+                {manages && (
+                  <button className="btn" disabled={busy} onClick={() => run(async () => { await api(`/routes/${id}/photos/${p.id}`, 'DELETE'); route.reload(); return tr("Foto borrada."); })}>{tr("Borrar foto")}</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {manages && (
+        <section>
+          <h2>{tr("Añadir foto")}</h2>
+          <form className="stack" onSubmit={(e) => {
+            e.preventDefault(); const form = e.currentTarget;
+            run(async () => {
+              const v = formValues(e);
+              if (v.imageUrl?.trim()) await api(`/routes/${id}/photos`, 'POST', { imageUrl: v.imageUrl.trim(), caption: v.caption || undefined, captionCa: v.captionCa || undefined });
+              else await api(`/routes/${id}/photos`, 'POST', new FormData(form));
+              form.reset(); route.reload(); return tr("Foto añadida.");
+            });
+          }}>
+            <Field label={tr("URL de la foto (https)")}><input name="imageUrl" type="url" placeholder="https://…" /></Field>
+            <Field label={tr("o sube una imagen")}><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" /></Field>
+            <Field label={tr("Pie de foto")}><input name="caption" maxLength={500} /></Field>
+            <Field label={tr("Pie de foto en catalán (opcional)")}><input name="captionCa" maxLength={500} /></Field>
+            <button className="btn" disabled={busy}>{tr("Añadir foto")}</button>
+          </form>
+          <p className="muted">{tr("Máximo 5 fotos por ruta")}</p>
+        </section>
+      )}
 
       <section>
         <h2>{tr("Mapa · punto de inicio")}</h2>
@@ -215,6 +277,14 @@ export function RouteDetail({ id }: { id: string }) {
             <Field label={tr("Longitud del punto de inicio (opcional)")}><input name="longitude" type="number" step="any" min="-180" max="180" defaultValue={r.longitude ?? ''} /></Field>
             <Field label={tr("Guía de la ruta (opcional)")}><textarea name="guide" rows={5} maxLength={20000} defaultValue={r.guide ?? ''} /></Field>
             <Field label={tr("Guía en catalán (opcional)")}><textarea name="guideCa" rows={5} maxLength={20000} defaultValue={r.guideCa ?? ''} /></Field>
+            <Field label={tr("Distancia en coche (km)")}><input name="driveKm" type="number" step="0.1" min="0.1" defaultValue={r.driveKm ?? ''} /></Field>
+            <Field label={tr("Tiempo en coche (min)")}><input name="driveMinutes" type="number" min="1" defaultValue={r.driveMinutes ?? ''} /></Field>
+            <Field label={tr("Tiempo en tren (min)")}><input name="transitMinutes" type="number" min="1" defaultValue={r.transitMinutes ?? ''} /></Field>
+            <Field label={tr("Cómo llegar en tren")}><input name="transitNote" maxLength={1000} defaultValue={r.transitNote ?? ''} /></Field>
+            <Field label={tr("Gasolina estimada (€)")}><input name="fuelCostEur" type="number" step="0.5" min="0" defaultValue={r.fuelCostEur ?? ''} /></Field>
+            <Field label={tr("Comida cerca")}><textarea name="foodInfo" rows={2} maxLength={2000} defaultValue={r.foodInfo ?? ''} /></Field>
+            <Field label={tr("Estado del sendero")}><select name="trailStatus" defaultValue={r.trailStatus ?? 'ABIERTO'}><option value="ABIERTO">{tr("Abierto")}</option><option value="PRECAUCION">{tr("Precaución")}</option><option value="CERRADO">{tr("Cerrado")}</option></select></Field>
+            <Field label={tr("Nota del estado")}><input name="trailStatusNote" maxLength={1000} defaultValue={r.trailStatusNote ?? ''} /></Field>
             <button className="btn" disabled={busy}>{tr("Guardar cambios")}</button>
           </form>
         </section>

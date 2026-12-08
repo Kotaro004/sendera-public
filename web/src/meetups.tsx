@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { LuCheck, LuChevronLeft, LuMapPin, LuSearch, LuTrash2 } from 'react-icons/lu';
-import { api, type Meetup, type Page, type RegStatus, type Route } from './api';
-import { Confirm, Empty, Failed, Field, Level, Loading, Pager, Stats, difficultyLabel, formValues, longDate, time, useAction, useApp, useLoad } from './ui';
+import { api, type Meetup, type MeetupProposal, type Page, type ProposalStatus, type RegStatus, type Route } from './api';
+import { Confirm, Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, Stats, difficultyLabel, formValues, longDate, time, useAction, useApp, useLoad } from './ui';
+import { WeatherForecast } from './weather';
 import { locale, localized, tr } from './i18n';
 
 const myReg = (m: Meetup, userId?: string) => m.registrations.find((r) => r.userId === userId && r.status !== 'CANCELADA');
@@ -162,6 +163,95 @@ function Comments({ meetupId }: { meetupId: string }) {
   );
 }
 
+const PROPOSAL_STATUS: Record<ProposalStatus, string> = {
+  ABIERTA: 'Propuesta abierta', ACEPTADA: 'Propuesta aceptada',
+  RECHAZADA: 'Propuesta rechazada', CANCELADA: 'Propuesta cancelada',
+};
+
+/**
+ * Propuestas de cambio de día/hora (v0.7.0): las ven los inscritos
+ * y el organizador. Propone quien tiene plaza CONFIRMADA; votan los
+ * confirmados al crear la propuesta (la lista de espera ve pero no
+ * vota). Cuando todos votan, la mayoría decide y la fecha cambia sola.
+ */
+function Proposals({ meetupId, dateTime, mine, manages, live, reloadMeetup }: {
+  meetupId: string; dateTime: string; mine?: { status: RegStatus }; manages: boolean; live: boolean;
+  reloadMeetup: () => void;
+}) {
+  const { user } = useApp();
+  const { busy, run } = useAction();
+  const list = useLoad(() => api<MeetupProposal[]>(`/meetups/${meetupId}/proposals`), [meetupId]);
+  if (!user) return null;
+  const open = list.data?.find((p) => p.status === 'ABIERTA');
+  const canPropose = live && mine?.status === 'CONFIRMADA' && !open;
+  const vote = (p: MeetupProposal, v: boolean) => run(async () => {
+    await api(`/meetups/${meetupId}/proposals/${p.id}/vote`, 'POST', { vote: v });
+    list.reload(); reloadMeetup(); return tr("Voto registrado.");
+  });
+  return (
+    <section>
+      <h2>{tr("Propuestas de cambio de fecha")}</h2>
+      {list.error ? <Failed message={list.error} retry={list.reload} />
+        : !list.data ? <Loading rows={1} />
+        : (<>
+          {!list.data.length && <p className="muted">{tr("No hay propuestas todavía.")}</p>}
+          {list.data.map((p) => {
+            const myVote = p.votes.find((v) => v.userId === user.id);
+            const canVote = p.status === 'ABIERTA' && mine?.status === 'CONFIRMADA' && p.eligibleUserIds.includes(user.id);
+            const canCancel = p.status === 'ABIERTA' && (p.proposedBy.id === user.id || manages);
+            return (
+              <article key={p.id} className="panel">
+                <p><strong>{tr("Fecha propuesta")}: {longDate(p.proposedDateTime)}, {time(p.proposedDateTime)}</strong></p>
+                <p className="muted">{tr("Propuesta por")} {p.proposedBy.name} · {tr(PROPOSAL_STATUS[p.status])}</p>
+                {p.note && <p className="prose">{p.note}</p>}
+                <p>{tr("A favor")}: {p.yesCount} · {tr("En contra")}: {p.noCount}</p>
+                {p.votes.length ? (
+                  <ul className="plain">
+                    {p.votes.map((v) => <li key={v.id}>{v.user.name} — {v.vote ? tr("A favor") : tr("En contra")}</li>)}
+                  </ul>
+                ) : <p className="muted">{tr("Aún no hay votos.")}</p>}
+                {myVote && <p className="mine">{myVote.vote ? tr("Tu voto: a favor") : tr("Tu voto: en contra")}</p>}
+                {p.status === 'ACEPTADA' && <p>{tr("La propuesta fue aceptada y la fecha cambió.")} {tr("Se cambió la fecha a")} {longDate(p.proposedDateTime)}, {time(p.proposedDateTime)}.</p>}
+                {p.status === 'RECHAZADA' && <p>{tr("La propuesta fue rechazada y la fecha no cambia.")}</p>}
+                <div className="buttons">
+                  {canVote && (
+                    <>
+                      <button className="btn" aria-pressed={myVote?.vote === true} disabled={busy} onClick={() => vote(p, true)}>{tr("A favor")}</button>
+                      <button className="btn" aria-pressed={myVote?.vote === false} disabled={busy} onClick={() => vote(p, false)}>{tr("En contra")}</button>
+                    </>
+                  )}
+                  {canCancel && (
+                    <Confirm label={tr("Cancelar propuesta")} question={tr("¿Cancelar la propuesta?")} busy={busy} onConfirm={() => run(async () => { await api(`/meetups/${meetupId}/proposals/${p.id}/cancel`, 'POST'); list.reload(); reloadMeetup(); return tr("Propuesta cancelada."); })} />
+                  )}
+                </div>
+              </article>
+            );
+          })}
+          {canPropose && (
+            <details>
+              <summary>{tr("Proponer otro día/hora")}</summary>
+              <form className="stack" onSubmit={(e) => {
+                const v = formValues(e);
+                run(async () => {
+                  await api(`/meetups/${meetupId}/proposals`, 'POST', {
+                    proposedDateTime: new Date(v.proposedDateTime).toISOString(),
+                    note: v.note?.trim() ? v.note.trim() : undefined,
+                  });
+                  list.reload(); reloadMeetup(); return tr("Propuesta creada.");
+                });
+              }}>
+                <Field label={tr("Nueva fecha y hora")}><input name="proposedDateTime" type="datetime-local" required defaultValue={localInput(dateTime)} /></Field>
+                <Field label={tr("Motivo (opcional)")}><textarea name="note" maxLength={500} rows={2} /></Field>
+                <button className="btn primary" disabled={busy}>{tr("Proponer cambio")}</button>
+              </form>
+            </details>
+          )}
+          {live && mine?.status !== 'CONFIRMADA' && <p className="muted">{tr("Solo quienes tienen plaza confirmada pueden proponer y votar.")}</p>}
+        </>)}
+    </section>
+  );
+}
+
 export function MeetupDetail({ id }: { id: string }) {
   const { user } = useApp();
   const { busy, run } = useAction();
@@ -214,6 +304,11 @@ export function MeetupDetail({ id }: { id: string }) {
         {m.route.coverImageUrl && <img className="cover" src={m.route.coverImageUrl} alt={`${tr('Foto de ')}${m.route.title}`} />}
         <p className="prose">{localized(m.route.description, m.route.descriptionCa)}</p>
         <p className="muted">{m.route.zone} · {m.route.terrainType} · Organiza {m.organizer.name}</p>
+        <MetricsPanel route={m.route} />
+        <section aria-label={tr('Previsión del día')}>
+          <h2>{tr('Previsión del día')}</h2>
+          <WeatherForecast latitude={m.route.latitude} longitude={m.route.longitude} date={m.dateTime} />
+        </section>
         <a href={`#/rutas/${m.route.id}`}>{tr("Ver ficha y valoraciones de la ruta")}</a>
       </section>
       <section>
@@ -225,6 +320,9 @@ export function MeetupDetail({ id }: { id: string }) {
         ) : <p className="muted">{tr("Aún no se ha apuntado nadie.")}</p>}
       </section>
       <Comments meetupId={id} />
+      {user && (mine || manages) && (
+        <Proposals meetupId={id} dateTime={m.dateTime} mine={mine} manages={manages} live={live} reloadMeetup={reload} />
+      )}
 
       {manages && m.status !== 'CANCELADA' && (
         <section>

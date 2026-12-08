@@ -47,3 +47,12 @@ export const uploadCover = multer({
   // Máximo 5 MB por foto.
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+
+// Misma configuración para las fotos de las vistas (v0.8.0):
+// jpeg/png/webp, máximo 5 MB, en public/uploads/ y servidas en
+// /uploads/... (disco efímero en el plan Free de Render).
+export const uploadPhoto = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024 },
+});

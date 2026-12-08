@@ -308,7 +308,7 @@ expect_code 401 "admin sin token -> 401"
 
 echo "== 15. Fase 4: /me, cambio de contraseña, asistentes y OpenAPI =="
 call GET /health
-expect_field '.version' '0.6.0' "versión 0.6.0 en /health"
+expect_field '.version' '0.8.0' "versión 0.8.0 en /health"
 call GET "/me" "$TOKEN_JORDI"
 expect_code 200 "GET /me"
 expect_field '.email' 'jordi@sendera.test' "perfil de Jordi"
@@ -339,7 +339,7 @@ echo "$BODY" | grep -q 'sendera.test' && bad "el detalle de la quedada expone em
 # OpenAPI.
 call GET /openapi.json
 expect_code 200 "GET /openapi.json"
-expect_field '.info.version' '0.6.0' "OpenAPI versión 0.6.0"
+expect_field '.info.version' '0.8.0' "OpenAPI versión 0.8.0"
 [ "$(echo "$BODY" | jq -r '.paths | has("/auth/change-password") and has("/routes/{id}/cover") and has("/meetups/{id}/comments") and has("/me") and has("/admin/stats")')" = "true" ] && ok "OpenAPI cubre los endpoints nuevos" || bad "OpenAPI cubre los endpoints nuevos — $BODY"
 DOCS_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/docs")
 [ "$DOCS_CODE" = "200" ] && ok "GET /docs (HTTP 200)" || bad "GET /docs (esperado 200, obtenido $DOCS_CODE)"
@@ -528,6 +528,126 @@ expect_field '.status' 'LISTA_ESPERA' "Marta LISTA_ESPERA en quedada ajena"
 # El bundle compilado trae el selector de rol del registro.
 echo "$APPJS" | grep -q 'Tu papel en Sendera' && ok "app.js incluye el selector de rol del registro" || bad "app.js incluye el selector de rol del registro"
 echo "$APPJS" | grep -q 'Organizar quedadas' && ok "app.js incluye la opción de organizar" || bad "app.js incluye la opción de organizar"
+
+echo "== 21. Propuestas de cambio de fecha y modo oscuro (v0.7.0) =="
+# Carla crea una quedada de 2 plazas para las propuestas.
+call POST /meetups "$TOKEN_CARLA" "{\"routeId\":\"$ROUTE_CARLA\",\"dateTime\":\"$MEETUP_DATE\",\"meetingPoint\":\"Parada FGC Tibidabo, Barcelona\",\"totalSpots\":2,\"description\":\"Quedada de Carla para propuestas.\"}"
+expect_code 201 "Carla crea una quedada para propuestas"
+MEETUP_PROP=$(echo "$BODY" | jq -r '.id')
+call POST "/meetups/$MEETUP_PROP/registrations" "$TOKEN_JORDI"
+expect_code 201 "Jordi se apunta a la quedada de propuestas"
+expect_field '.status' 'CONFIRMADA' "Jordi CONFIRMADA"
+call POST "/meetups/$MEETUP_PROP/registrations" "$TOKEN_LAIA"
+expect_code 201 "Laia se apunta a la quedada de propuestas"
+expect_field '.status' 'CONFIRMADA' "Laia CONFIRMADA"
+call POST "/meetups/$MEETUP_PROP/registrations" "$TOKEN_POL"
+expect_code 201 "Pol se apunta (lista de espera)"
+expect_field '.status' 'LISTA_ESPERA' "Pol LISTA_ESPERA"
+# Pol (lista de espera) no puede proponer -> 403.
+NEW_DATE=$(date -u -d '+15 days' +%Y-%m-%dT09:00:00.000Z)
+call POST "/meetups/$MEETUP_PROP/proposals" "$TOKEN_POL" "{\"proposedDateTime\":\"$NEW_DATE\"}"
+expect_code 403 "Pol (lista de espera) no puede proponer"
+# Jordi propone: 201, ABIERTA, su voto SÍ automático.
+call POST "/meetups/$MEETUP_PROP/proposals" "$TOKEN_JORDI" "{\"proposedDateTime\":\"$NEW_DATE\",\"note\":\"¿Os va mejor el domingo?\"}"
+expect_code 201 "Jordi propone otro día"
+expect_field '.status' 'ABIERTA' "propuesta ABIERTA"
+expect_field '.yesCount' '1' "voto automático del proponente"
+expect_field '.eligibleCount' '2' "2 votantes elegibles"
+PROP_ID=$(echo "$BODY" | jq -r '.id')
+# Segunda propuesta abierta -> 409.
+call POST "/meetups/$MEETUP_PROP/proposals" "$TOKEN_LAIA" "{\"proposedDateTime\":\"$NEW_DATE\"}"
+expect_code 409 "segunda propuesta abierta -> 409"
+# Laia vota a favor: 2 SÍ de 2 -> ACEPTADA y la fecha cambia.
+call POST "/meetups/$MEETUP_PROP/proposals/$PROP_ID/vote" "$TOKEN_LAIA" '{"vote":true}'
+expect_code 200 "Laia vota a favor"
+expect_field '.status' 'ACEPTADA' "propuesta ACEPTADA por mayoría"
+call GET "/meetups/$MEETUP_PROP"
+expect_field '.dateTime' "$NEW_DATE" "la fecha de la quedada cambió"
+# Laia tiene la notificación de aceptación.
+call GET "/me/notifications" "$TOKEN_LAIA"
+echo "$BODY" | grep -q 'PROPOSAL_ACCEPTED' && ok "Laia tiene notificación PROPOSAL_ACCEPTED" || bad "Laia tiene notificación PROPOSAL_ACCEPTED"
+# El bundle trae las cadenas de propuestas y de modo oscuro.
+echo "$APPJS" | grep -q 'Proponer otro' && ok "app.js incluye proponer otro día/hora" || bad "app.js incluye proponer otro día/hora"
+echo "$APPJS" | grep -q 'sendera.theme' && ok "app.js incluye el modo oscuro (sendera.theme)" || bad "app.js incluye el modo oscuro (sendera.theme)"
+echo "$APPJS" | grep -q 'Cambiar a modo' && ok "app.js incluye el interruptor de tema" || bad "app.js incluye el interruptor de tema"
+STYLES=$(curl -s "$BASE/styles.css")
+echo "$STYLES" | grep -q 'data-theme' && ok "styles.css incluye la paleta oscura" || bad "styles.css incluye la paleta oscura"
+
+echo "== 22. Métricas, fotos y previsión (v0.8.0) =="
+# La versión es 0.8.0.
+call GET /health
+expect_field '.version' '0.8.0' "versión 0.8.0 en /health"
+# Marta crea una ruta de Garraf con todas las métricas (el E2E no
+# depende del seed: la BD puede venir con datos de otras secciones).
+call POST /routes "$TOKEN_ORG" '{"title":"Garraf: Garraf – Vallcarca – Sitges","description":"Recorrido lineal por el macizo del Garraf siguiendo el GR-92, de la estación de Garraf a Sitges.","zone":"Garraf","distanceKm":15.5,"elevationM":575,"durationMin":300,"difficulty":"MEDIA","terrainType":"Sendero","latitude":41.2548,"longitude":1.90265,"driveKm":29.4,"driveMinutes":31,"transitMinutes":35,"transitNote":"Rodalies R2 Sud desde Sants o Passeig de Gràcia hasta Garraf, unos 35 min. Ojo: no todos los trenes paran en Garraf.","fuelCostEur":6,"foodInfo":"En Garraf hay restaurantes junto al puerto y la playa, y al final de la ruta, en Sitges, hay de todo.","trailStatus":"ABIERTO"}'
+expect_code 201 "Marta crea la ruta de Garraf con métricas"
+GARRAF_ID=$(echo "$BODY" | jq -r '.id')
+expect_field '.driveKm' '29.4' "Garraf: 29,4 km en coche"
+expect_field '.driveMinutes' '31' "Garraf: 31 min en coche"
+expect_field '.transitMinutes' '35' "Garraf: 35 min en tren"
+expect_field '.fuelCostEur' '6' "Garraf: 6 € de gasolina ida y vuelta"
+expect_field '.trailStatus' 'ABIERTO' "Garraf: sendero ABIERTO"
+echo "$BODY" | grep -q 'R2 Sud' && ok "Garraf: nota de tren con R2 Sud" || bad "Garraf: nota de tren con R2 Sud"
+# La galería: 2 fotos de Wikimedia Commons en la ruta de Garraf.
+call POST "/routes/$GARRAF_ID/photos" "$TOKEN_ORG" '{"imageUrl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/La_Trinitat_des_de_Vallcarca_-_P1060005.jpg/1280px-La_Trinitat_des_de_Vallcarca_-_P1060005.jpg","caption":"La ermita de la Trinitat desde Vallcarca. Foto: Wikimedia Commons (Pere prlpz), CC BY-SA 4.0"}'
+expect_code 201 "Marta añade una foto de Wikimedia a Garraf"
+call POST "/routes/$GARRAF_ID/photos" "$TOKEN_ORG" '{"imageUrl":"https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG","caption":"Vallcarca. Foto: Wikimedia Commons (Xufanc), CC BY-SA 3.0"}'
+expect_code 201 "Marta añade una segunda foto a Garraf"
+call GET "/routes/$GARRAF_ID"
+echo "$BODY" | jq -e '.photos | length == 2' >/dev/null && ok "Garraf: 2 fotos en la galería" || bad "Garraf: 2 fotos en la galería"
+echo "$BODY" | jq -e '.photos | all(.imageUrl | test("wikimedia.org"))' >/dev/null && ok "Garraf: fotos de Wikimedia Commons" || bad "Garraf: fotos de Wikimedia Commons"
+# PATCH con métricas: la creadora edita, otra organizadora no.
+call PATCH "/routes/$ROUTE_CARLA" "$TOKEN_CARLA" '{"driveKm":20,"driveMinutes":25,"fuelCostEur":4,"trailStatus":"PRECAUCION","trailStatusNote":"Barro tras la lluvia."}'
+expect_code 200 "Carla edita las métricas de su ruta"
+expect_field '.driveKm' '20' "métricas actualizadas"
+call PATCH "/routes/$ROUTE_CARLA" "$TOKEN_NURIA" '{"driveKm":99}'
+expect_code 403 "otra organizadora no edita las métricas (403)"
+# Fotos: añadir por URL (201), por subida (201 y servida), límite de 5, borrar (204).
+call POST "/routes/$ROUTE_CARLA/photos" "$TOKEN_CARLA" '{"imageUrl":"https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG","caption":"Vallcarca."}'
+expect_code 201 "Carla añade una foto por URL"
+PHOTO_ID=$(echo "$BODY" | jq -r '.id')
+call POST "/routes/$ROUTE_CARLA/photos" "$TOKEN_CARLA" '{"imageUrl":"http://example.com/foto.jpg"}'
+expect_code 400 "URL http -> 400"
+printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' | base64 -d > /tmp/sendera-e2e-foto.png
+PHOTO_UPLOAD=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN_CARLA" -F "photo=@/tmp/sendera-e2e-foto.png" "$BASE/routes/$ROUTE_CARLA/photos")
+echo "$PHOTO_UPLOAD" | tail -1 | grep -q '^201$' && ok "Carla sube una foto (201)" || bad "Carla sube una foto (201)"
+UPLOADED_URL=$(echo "$PHOTO_UPLOAD" | head -n -1 | jq -r '.imageUrl')
+curl -s -o /dev/null -w '%{http_code}' "$BASE$UPLOADED_URL" | grep -q '^200$' && ok "la foto subida se sirve en /uploads/" || bad "la foto subida se sirve en /uploads/"
+for i in 1 2 3; do
+  call POST "/routes/$ROUTE_CARLA/photos" "$TOKEN_CARLA" "{\"imageUrl\":\"https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG?$i\"}"
+  expect_code 201 "foto $((i + 2)) de 5"
+done
+call POST "/routes/$ROUTE_CARLA/photos" "$TOKEN_CARLA" '{"imageUrl":"https://upload.wikimedia.org/wikipedia/commons/f/f6/Vallcarca3.JPG"}'
+expect_code 400 "la sexta foto -> 400"
+call DELETE "/routes/$ROUTE_CARLA/photos/$PHOTO_ID" "$TOKEN_CARLA"
+expect_code 204 "Carla borra una foto (204)"
+# La CSP permite Open-Meteo (connect-src) y Wikimedia (img-src).
+CSP=$(curl -s -D - -o /dev/null "$BASE/" | grep -i '^content-security-policy' || true)
+echo "$CSP" | grep -q 'api.open-meteo.com' && ok "CSP permite api.open-meteo.com" || bad "CSP permite api.open-meteo.com"
+echo "$CSP" | grep -q 'thumb.wikimedia.org' && ok "CSP permite thumb.wikimedia.org" || bad "CSP permite thumb.wikimedia.org"
+# OpenAPI trae los campos nuevos y los endpoints de fotos.
+call GET /openapi.json
+echo "$BODY" | grep -q 'driveMinutes' && ok "OpenAPI incluye driveMinutes" || bad "OpenAPI incluye driveMinutes"
+echo "$BODY" | grep -q 'RoutePhoto' && ok "OpenAPI incluye RoutePhoto" || bad "OpenAPI incluye RoutePhoto"
+echo "$BODY" | grep -q '/routes/{id}/photos' && ok "OpenAPI incluye los endpoints de fotos" || bad "OpenAPI incluye los endpoints de fotos"
+# Previsión real de Open-Meteo para la quedada de Carla (dentro de 16 días):
+# si la API responde, el día tiene máx/mín y código; si no responde,
+# el frontend mostraría «Previsión no disponible» (se acepta).
+FORECAST=$(curl -s "https://api.open-meteo.com/v1/forecast?latitude=41.42152&longitude=2.11907&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&timezone=Europe%2FMadrid&start_date=$(date -u -d '+14 days' +%F)&end_date=$(date -u -d '+14 days' +%F)" || true)
+echo "$FORECAST" | jq -e '.daily.temperature_2m_max[0] != null and .daily.weathercode[0] != null' >/dev/null 2>&1 && ok "Open-Meteo responde la previsión del día" || echo "AVISO: Open-Meteo no respondió (el frontend mostraría «Previsión no disponible»)"
+# El bundle trae las cadenas nuevas en español y catalán. Ojo: el
+# bundle minificado escapa los acentos (\xE9...), así que se buscan
+# fragmentos sin acentos: «Estado del sendero» / «Estat del sender»
+# para el panel y «Prob. de lluvia» / «Prob. de pluja» para la
+# previsión. Las 7 rutas del seed con sus métricas y fotos están
+# cubiertas en los tests de integración (el E2E no depende del seed).
+echo "$APPJS" | grep -q 'Estado del sendero' && ok "app.js incluye el panel de métricas" || bad "app.js incluye el panel de métricas"
+echo "$APPJS" | grep -q 'Estat del sender' && ok "app.js incluye las métricas en catalán" || bad "app.js incluye las métricas en catalán"
+echo "$APPJS" | grep -q 'Fotos de las vistas' && ok "app.js incluye la galería" || bad "app.js incluye la galería"
+echo "$APPJS" | grep -q 'Prob. de lluvia' && ok "app.js incluye la previsión" || bad "app.js incluye la previsión"
+echo "$APPJS" | grep -q 'Prob. de pluja' && ok "app.js incluye la previsión en catalán" || bad "app.js incluye la previsión en catalán"
+echo "$STYLES" | grep -q '\.gallery' && ok "styles.css incluye la galería" || bad "styles.css incluye la galería"
+echo "$STYLES" | grep -q '\.metrics' && ok "styles.css incluye el panel de métricas" || bad "styles.css incluye el panel de métricas"
 
 echo ""
 echo "Resultado: $PASS PASS, $FAIL FAIL"

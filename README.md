@@ -19,7 +19,7 @@ en quedadas, `GET /me` y cambio de contraseña, y documentación
 OpenAPI (`docs/openapi.yaml`, servida en `GET /openapi.json` y
 `GET /docs`) para el frontend.
 
-## Qué hace en la Fase 1, la Fase 2, la Fase 3, la Fase 4 y la Fase 5
+## Qué hace en la Fase 1, la Fase 2, la Fase 3, la Fase 4, la Fase 5 y la v0.8.0
 
 - **Auth:** registro y login con contraseña hasheada (bcrypt) y JWT.
   Roles: `PARTICIPANT`, `ORGANIZER`, `ADMIN`. El formulario de
@@ -44,31 +44,58 @@ OpenAPI (`docs/openapi.yaml`, servida en `GET /openapi.json` y
   párrafos. El organizador creador o un `ADMIN` puede editar la
   ruta (`PATCH /routes/:id`, parcial). Las 7 rutas del seed ya
   llevan coordenadas verificadas y guía escrita.
-- **Contenido bilingüe español/catalán (v0.6.0):** el frontend tiene
-  un selector Español/Català (arriba a la derecha; se guarda en
-  `localStorage` como `sendera.language`). La interfaz se traduce
-  con el diccionario de `web/src/i18n.ts` y los mensajes de error
-  de la API se pasan por ese mismo diccionario antes de mostrarse.
-  El contenido lleva los dos idiomas: la ruta tiene
-  `descriptionCa` y `guideCa`, la quedada `descriptionCa` y la
-  notificación `titleCa`/`messageCa` (todos opcionales; la API
-  devuelve ambos y el frontend muestra el catalán cuando el idioma
-  es `ca`, con fallback al español si el catalán está vacío). El
-  título de la ruta no se traduce: es un topónimo. El formulario de
-  crear/editar ruta y el de quedada permiten escribir la versión
-  catalana. La búsqueda `?q=` también busca en `descriptionCa` y
-  `guideCa`. Los emails de promoción y recordatorio existen en los
-  dos idiomas (`lang` en `sendPromotionEmail`/`sendReminderEmail`);
-  por defecto se envían en español porque el idioma del usuario no
-  está guardado en el servidor.
+- **Métricas y fotos de las vistas (v0.8.0):** el detalle de la ruta
+  y el de la quedada muestran un panel con lo que se mira antes de
+  salir: distancia, duración a pie, dificultad, desnivel, estado del
+  sendero (`trailStatus`: `ABIERTO` / `PRECAUCION` / `CERRADO`, con
+  nota), tiempo en coche y en tren (con nota de cómo llegar),
+  gasolina estimada (ida y vuelta) y comida cerca del inicio. Si un
+  dato está vacío, su fila no se muestra (nunca «—» ni ceros
+  inventados). La quedada muestra además la previsión del día en las
+  coordenadas de la ruta (Open-Meteo, gratis y sin clave, hasta 16
+  días; si la fecha queda más lejos o la API falla, «Previsión no
+  disponible» sin romper la página). El detalle de la ruta tiene una
+  galería de fotos de las vistas (`RoutePhoto`, máx. 5 por ruta; el
+  creador o un `ADMIN` puede añadir por URL https o subir archivo, y
+  borrar). Las 7 rutas del seed llevan 2 fotos cada una, de
+  Wikimedia Commons (licencia libre, con autor y licencia en el pie).
+  Campos opcionales, editables por el creador o `ADMIN` con
+  `PATCH /routes/:id` y en el formulario de crear/editar ruta.
+  De dónde sale cada dato (ver «Métricas» más abajo): coche con
+  OSRM desde Plaça de Catalunya; tren con los tiempos de FGC y
+  Rodalies; gasolina con 7 L/100 km y 1,46 €/L (media en España,
+  MITECO, 8 dic 2026).
 - **Quedadas (meetups):** listar y crear (solo `ORGANIZER` / `ADMIN`).
   Fecha, punto de encuentro, plazas totales y estado
   (`ABIERTA` / `COMPLETA` / `CANCELADA`). El organizador creador o
   un `ADMIN` puede editarla (`PATCH /meetups/:id`: fecha, punto de
   encuentro, plazas, descripción) y cancelarla
   (`POST /meetups/:id/cancel`), lo que cancela también sus
-  inscripciones `CONFIRMADA` / `LISTA_ESPERA`. Al ampliar las plazas,
+  inscripciones `CONFIRMADA` / `LISTA_ESPERA` y sus propuestas
+  abiertas de cambio de fecha (v0.7.0). Al ampliar las plazas,
   se promociona la lista de espera.
+- **Propuestas de cambio de día/hora (v0.7.0):** un inscrito con
+  plaza `CONFIRMADA` puede proponer otra fecha y hora para la
+  quedada (`POST /meetups/:id/proposals`, motivo opcional, fecha
+  futura; solo una propuesta `ABIERTA` por quedada). Votan quienes
+  tenían plaza confirmada al crear la propuesta (conjunto fijo: la
+  lista de espera ve la propuesta pero no vota; quien se apunta
+  después tampoco); el voto del proponente cuenta como SÍ y cada
+  voto se puede cambiar mientras la propuesta siga abierta. Cuando
+  todos los votantes han votado, la mayoría decide: si SÍ > NO la
+  propuesta se `ACEPTA` y la fecha de la quedada cambia a la
+  propuesta en la misma transacción; si no, se `RECHAZA`. Al
+  resolverse se notifica en la app a todos los inscritos (español
+  y catalán). El proponente, el organizador o un `ADMIN` pueden
+  cancelar una propuesta abierta. Si un votante cancela su
+  inscripción, se borra su voto y se re-evalúa la resolución.
+- **Modo oscuro (v0.7.0):** interruptor sol/luna en la cabecera.
+  Se guarda en `localStorage` como `sendera.theme`; sin preferencia
+  guardada se sigue la del sistema (`prefers-color-scheme`). El tema
+  se aplica con `data-theme` en `<html>` (también con un script en
+  línea en `public/index.html` para aplicarlo antes del primer
+  pintado). Paleta oscura en `web/src/styles.css` con variables CSS;
+  las teselas del mapa se quedan claras.
 - **Inscripciones:** inscribirse y cancelar la propia inscripción.
   Control de plazas en transacción con bloqueo explícito
   (`SELECT … FOR UPDATE` sobre la quedada): si no quedan plazas
@@ -321,6 +348,54 @@ ni las coordenadas. Los textos catalanes viven en
 `src/lib/routeGuides.ts`, que es la única fuente: el seed y esta
 migración usan los mismos valores.
 
+## Migración de datos de métricas (v0.8.0)
+
+`prisma/migrations/20261208171001_route_metrics_data/migration.sql`
+rellena las métricas de las 7 rutas del seed con `UPDATE …
+WHERE title = …` y siembra sus 2 fotos por ruta (14 en total)
+con `INSERT … SELECT … FROM routes WHERE title = …`, tras
+borrar las fotos anteriores de esas rutas. Es **idempotente** y
+**no falla si una fila no existe**. No toca coordenadas, guías ni
+traducciones. La única fuente es `src/lib/routeMetrics.ts`: el
+seed y esta migración usan los mismos valores.
+
+### Métricas: de dónde sale cada dato
+
+- **Coche (`driveKm`, `driveMinutes`):** distancia y tiempo por
+  carretera desde Plaça de Catalunya, Barcelona (41.3864, 2.1700)
+  hasta el punto de inicio de cada ruta, calculados con OSRM
+  (router.project-osrm.org, gratis y sin clave) el 8 dic 2026.
+- **Tren (`transitMinutes`, `transitNote`):** tiempos reales de
+  FGC y Rodalies desde Barcelona hasta la estación más cercana,
+  según la información pública de los operadores (fgc.cat,
+  rodalies.gencat.cat). Montseny (Fontmartina) no tiene transporte
+  público directo: `transitMinutes` queda vacío y la nota explica
+  la alternativa (R2 Nord a Sant Celoni + taxi o coche compartido).
+- **Gasolina (`fuelCostEur`):** coste estimado ida y vuelta con
+  7 L/100 km y gasolina 95 a 1,46 €/L (media en España, MITECO,
+  8 dic 2026), redondeado a 0,50 €. Es orientativo, no un precio
+  exacto: `driveKm * 2 * 7/100 * 1,46`.
+- **Comida (`foodInfo`):** bares, restaurantes o tiendas cerca
+  del inicio, o aviso de que no hay nada y hay que llevar comida
+  y agua (Fontmartina, y entre Monistrol y el monasterio).
+- **Estado del sendero (`trailStatus`, `trailStatusNote`):** si el
+  sendero existe y se puede hacer. Las 7 rutas están `ABIERTO`;
+  Montseny y Montserrat llevan nota de hielo/niebla en invierno.
+  No se inventa ningún cierre.
+- **Fotos:** 2 por ruta, de Wikimedia Commons (licencia libre, con
+  autor y licencia en el pie). URLs comprobadas: todas devuelven
+  `image/jpeg`. La galería admite además fotos subidas por el
+  creador de la ruta o un ADMIN.
+- **Previsión del día:** Open-Meteo
+  (`api.open-meteo.com/v1/forecast`, gratis y sin clave;
+  `temperature_2m_max`/`min`, `precipitation_probability_max`,
+  `weathercode`, zona `Europe/Madrid`), consultada directamente
+  desde el frontend en las coordenadas de la ruta. Cubre hasta
+  16 días; si la fecha queda más lejos o la API falla, se muestra
+  «Previsión no disponible» sin romper la página. La CSP permite
+  `api.open-meteo.com` en `connect-src` y `upload.wikimedia.org` /
+  `thumb.wikimedia.org` en `img-src`.
+
 ## Prueba end-to-end (E2E)
 
 ```bash
@@ -349,7 +424,7 @@ quedada muestra quién confirmó) y checks negativos del panel de
 ADMIN (PARTICIPANT 403, sin token 401). El flujo positivo de ADMIN
 está cubierto en los tests de integración, porque el E2E no puede
 crear un usuario ADMIN por la API. Y las novedades de la Fase 4
-(secciones 15–17): versión 0.4.0 en `/health`, `GET /me` y cambio
+(secciones 15–17): versión 0.7.0 en `/health`, `GET /me` y cambio
 de contraseña (actual incorrecta 401, nueva corta 400, la antigua
 deja de servir, el token sigue válido), asistentes públicos en el
 detalle de la quedada (2 asistentes, sin emails), OpenAPI
@@ -369,8 +444,15 @@ teselas de Esri, contenedor `.route-map` y CSS de Leaflet)
 y la guía. Y el contenido bilingüe (sección 19): versión 0.6.0
 en `/health`, crear y editar ruta y quedada con `descriptionCa` /
 `guideCa`, búsqueda por texto solo en catalán y el bundle con el
-diccionario en catalán.
-Resultado verificado en esta VM: **197 PASS, 0 FAIL**.
+diccionario en catalán. Y el registro como organizador (sección
+20): registro `ORGANIZER`, `PARTICIPANT` por defecto, `ADMIN`
+rechazado y un organizador apuntado a la quedada de otro. Y las
+propuestas de cambio de fecha y el modo oscuro (sección 21,
+v0.7.0): propuesta con voto automático del proponente, segunda
+propuesta 409, mayoría que acepta y cambia la fecha, notificación
+`PROPOSAL_ACCEPTED`, y el bundle con las cadenas de propuestas,
+`sendera.theme` y la paleta oscura en `styles.css`.
+Resultado verificado en esta VM: **247 PASS, 0 FAIL**.
 
 Nota: el E2E registra los mismos emails del seed, así que hay que
 ejecutarlo con la BD limpia (`npx prisma migrate reset --force --skip-seed`)
@@ -497,7 +579,7 @@ Comprobar que responde (no necesita BD):
 
 ```bash
 curl http://localhost:3000/health
-# {"status":"ok","service":"sendera","version":"0.6.0"}
+# {"status":"ok","service":"sendera","version":"0.8.0"}
 ```
 
 Producción (compilar y arrancar):
@@ -556,9 +638,11 @@ Base: `http://localhost:3000`
 | POST | `/auth/login` | — | Login. Devuelve `{ user, token }` |
 | POST | `/auth/change-password` | Bearer | Cambiar mi contraseña. Body: `currentPassword`, `newPassword` (mín. 8). El token actual sigue válido (Fase 4) |
 | GET | `/routes` | — | Listar rutas, paginado. Filtros: `?q=&zone=&difficulty=&page=&limit=`. Devuelve `{ data, page, limit, total, totalPages }` |
-| GET | `/routes/:id` | — | Una ruta, con sus quedadas, `averageRating`, `coverImageUrl`, coordenadas de inicio (`latitude`, `longitude`) y guía (`guide`, null si no las tiene) (Fase 5) |
-| POST | `/routes` | Bearer + `ORGANIZER`/`ADMIN` | Crear ruta. Campos opcionales (Fase 5): `latitude` (-90..90), `longitude` (-180..180) y `guide` (máx. 20000 caracteres) |
-| PATCH | `/routes/:id` | Bearer 🔒 creador o `ADMIN` | Editar ruta (parcial). Body: cualquiera de `title`, `description`, `zone`, `distanceKm`, `elevationM`, `durationMin`, `difficulty`, `terrainType`, `latitude`, `longitude`, `guide`. Solo se actualizan los campos enviados (Fase 5) |
+| GET | `/routes/:id` | — | Una ruta, con sus quedadas, `averageRating`, `coverImageUrl`, coordenadas de inicio (`latitude`, `longitude`) y guía (`guide`, null si no las tiene) (Fase 5), métricas (`driveKm`, `driveMinutes`, `transitMinutes`/`transitNote`, `fuelCostEur`, `foodInfo`, `trailStatus`/`trailStatusNote`, con sus versiones `Ca`) y galería `photos` (v0.8.0) |
+| POST | `/routes` | Bearer + `ORGANIZER`/`ADMIN` | Crear ruta. Campos opcionales (Fase 5): `latitude` (-90..90), `longitude` (-180..180) y `guide` (máx. 20000 caracteres). Campos opcionales (v0.8.0): `driveKm` (> 0), `driveMinutes` (> 0), `transitMinutes` (> 0), `transitNote`/`transitNoteCa` (máx. 1000), `fuelCostEur` (>= 0), `foodInfo`/`foodInfoCa` (máx. 2000), `trailStatus` (`ABIERTO`/`PRECAUCION`/`CERRADO`), `trailStatusNote`/`trailStatusNoteCa` (máx. 1000) |
+| PATCH | `/routes/:id` | Bearer 🔒 creador o `ADMIN` | Editar ruta (parcial). Body: cualquiera de `title`, `description`, `zone`, `distanceKm`, `elevationM`, `durationMin`, `difficulty`, `terrainType`, `latitude`, `longitude`, `guide`. Solo se actualizan los campos enviados (Fase 5). Desde v0.8.0 también: `driveKm`, `driveMinutes`, `transitMinutes`, `transitNote`/`transitNoteCa`, `fuelCostEur`, `foodInfo`/`foodInfoCa`, `trailStatus`, `trailStatusNote`/`trailStatusNoteCa` |
+| POST | `/routes/:id/photos` | Bearer 🔒 creador o `ADMIN` | Añadir una foto de las vistas (v0.8.0): archivo en multipart (campo `photo`, jpeg/png/webp, máx. 5 MB) o URL externa https en JSON (`imageUrl`, `caption?`, `captionCa?`). Máximo 5 fotos por ruta (400) |
+| DELETE | `/routes/:id/photos/:photoId` | Bearer 🔒 creador o `ADMIN` | Borrar una foto de las vistas (v0.8.0). Si era un archivo subido, también se borra de disco |
 | POST | `/routes/:id/cover` | Bearer + creador o `ADMIN` | Subir foto de portada (multipart, campo `cover`, jpeg/png/webp, máx. 5 MB). Devuelve la ruta con `coverImageUrl` (Fase 4) |
 | POST | `/routes/:id/favorite` | Bearer | Marcar ruta como favorita (idempotente, 201) |
 | DELETE | `/routes/:id/favorite` | Bearer | Quitar favorita |
@@ -569,6 +653,10 @@ Base: `http://localhost:3000`
 | POST | `/meetups` | Bearer + `ORGANIZER`/`ADMIN` | Crear quedada. Body: `routeId`, `dateTime` (ISO), `meetingPoint`, `totalSpots`, `description?`, `cancelCutoffHours?` (0–720, por defecto 24) |
 | PATCH | `/meetups/:id` | Bearer + organizador creador o `ADMIN` | Editar quedada. Body parcial: `dateTime`, `meetingPoint`, `totalSpots`, `description`, `cancelCutoffHours`. No se puede editar si está `CANCELADA` |
 | POST | `/meetups/:id/cancel` | Bearer + organizador creador o `ADMIN` | Cancelar quedada. Sus inscripciones pasan a `CANCELADA` |
+| POST | `/meetups/:id/proposals` | Bearer + plaza confirmada | Proponer otro día/hora (v0.7.0). Body: `proposedDateTime` (ISO, futura), `note?` (máx. 500). Solo una propuesta abierta por quedada (409) |
+| GET | `/meetups/:id/proposals` | Bearer + inscrito, organizador o `ADMIN` | Listar las propuestas de cambio de fecha de una quedada (v0.7.0) |
+| POST | `/meetups/:id/proposals/:proposalId/vote` | Bearer + votante | Votar en una propuesta abierta (v0.7.0). Body: `vote` (true = a favor, false = en contra). El voto se puede cambiar |
+| POST | `/meetups/:id/proposals/:proposalId/cancel` | Bearer + proponente, organizador o `ADMIN` | Cancelar una propuesta abierta (v0.7.0) |
 | POST | `/meetups/:meetupId/registrations` | Bearer | Inscribirse. Si no hay plazas, entra en lista de espera |
 | DELETE | `/meetups/:meetupId/registrations/me` | Bearer | Cancelar la propia inscripción. Promociona la primera de la lista de espera y devuelve `promoted`. Dentro del plazo de cancelación, 400 `CANCELLATION_CLOSED` |
 | POST | `/meetups/:id/registrations/me/confirm` | Bearer | Confirmar asistencia (solo si la inscripción está `CONFIRMADA` y la quedada no ha empezado) |

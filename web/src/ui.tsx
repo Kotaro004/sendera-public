@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { LuArrowUpRight, LuClock, LuRoute } from 'react-icons/lu';
 import type { Difficulty, Route, User } from './api';
-import { locale, tr } from './i18n';
+import { locale, localized, tr } from './i18n';
 
 export const AppContext = createContext<{ user: User | null; notify: (text: string, ok?: boolean) => void; signIn: (token: string, user: User) => void; signOut: () => void }>(null!);
 export const useApp = () => useContext(AppContext);
@@ -38,6 +38,72 @@ export function Stats({ route }: { route: Route }) {
       <li><LuArrowUpRight aria-hidden="true" /><span>{route.elevationM} m<span className="sr">{tr("de desnivel")}</span></span></li>
       <li><LuClock aria-hidden="true" />{duration(route.durationMin)}</li>
     </ul>
+  );
+}
+
+const TRAIL_STATUS: Record<string, string> = { ABIERTO: 'Abierto', PRECAUCION: 'Precaución', CERRADO: 'Cerrado' };
+
+/** Panel de métricas (v0.8.0): lo que se mira antes de una quedada.
+ * Distancia, duración a pie, dificultad, desnivel, estado del
+ * sendero (+nota), tiempo en coche, tiempo en tren (+nota),
+ * gasolina estimada y comida. Si un dato está vacío, su fila no se
+ * muestra: nunca se ponen «—» ni ceros inventados. */
+export function MetricsPanel({ route }: { route: Route }) {
+  const rows: { label: string; value: ReactNode }[] = [
+    { label: 'Distancia', value: km(route.distanceKm) },
+    { label: 'Duración a pie', value: duration(route.durationMin) },
+    { label: 'Dificultad', value: <Level value={route.difficulty} /> },
+    { label: 'Desnivel', value: `${route.elevationM.toLocaleString(locale())} m` },
+  ];
+  if (route.trailStatus) {
+    rows.push({
+      label: 'Estado del sendero',
+      value: (
+        <>
+          <strong>{tr(TRAIL_STATUS[route.trailStatus] ?? route.trailStatus)}</strong>
+          {localized(route.trailStatusNote, route.trailStatusNoteCa) ? <span className="muted"> · {localized(route.trailStatusNote, route.trailStatusNoteCa)}</span> : null}
+        </>
+      ),
+    });
+  }
+  if (route.driveMinutes != null) {
+    rows.push({
+      label: 'En coche',
+      value: `${duration(route.driveMinutes)}${route.driveKm != null ? ` (${km(route.driveKm)})` : ''}`,
+    });
+  }
+  if (route.transitMinutes != null || route.transitNote) {
+    rows.push({
+      label: 'En tren',
+      value: (
+        <>
+          {route.transitMinutes != null ? duration(route.transitMinutes) : ''}
+          {localized(route.transitNote, route.transitNoteCa) ? <span className="muted"> · {localized(route.transitNote, route.transitNoteCa)}</span> : null}
+        </>
+      ),
+    });
+  }
+  if (route.fuelCostEur != null) {
+    rows.push({
+      label: 'Gasolina (ida y vuelta)',
+      value: `${route.fuelCostEur.toLocaleString(locale(), { minimumFractionDigits: 0, maximumFractionDigits: 1 })} € (${tr('estimada')})`,
+    });
+  }
+  if (route.foodInfo) {
+    rows.push({ label: 'Comida', value: localized(route.foodInfo, route.foodInfoCa) });
+  }
+  return (
+    <section aria-label={tr('Métricas')}>
+      <h2>{tr('Métricas')}</h2>
+      <dl className="metrics">
+        {rows.map((r) => (
+          <div key={r.label} className="metric">
+            <dt>{tr(r.label)}</dt>
+            <dd>{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
