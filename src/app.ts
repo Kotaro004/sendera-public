@@ -57,7 +57,7 @@ export function createApp() {
 
   // Salud: para comprobar que el servidor responde sin BD.
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'sendera', version: '0.8.0' });
+    res.json({ status: 'ok', service: 'sendera', version: '0.9.1' });
   });
 
   // Documentación OpenAPI (Fase 4) para el frontend: el archivo
