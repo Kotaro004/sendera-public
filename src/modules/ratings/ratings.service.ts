@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import type { RateRouteInput } from './ratings.schemas';
@@ -27,7 +28,7 @@ export async function listRatings(routeId: string, pagination: Pagination) {
       orderBy: { createdAt: 'desc' },
       skip: pagination.skip,
       take: pagination.limit,
-      include: { user: { select: { id: true, name: true } } },
+      include: { user: { select: PUBLIC_USER_SELECT } },
     }),
     prisma.rating.count({ where: { routeId } }),
     prisma.rating.aggregate({ where: { routeId }, _avg: { score: true } }),

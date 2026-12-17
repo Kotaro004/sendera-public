@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '../../lib/prisma';
+import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import type { CreatePhotoInput, CreateRouteInput, UpdateRouteInput } from './routes.schemas';
@@ -38,7 +39,7 @@ export async function listRoutes(
       skip: pagination.skip,
       take: pagination.limit,
       include: {
-        createdBy: { select: { id: true, name: true } },
+        createdBy: { select: PUBLIC_USER_SELECT },
         _count: { select: { meetups: true, favorites: true, ratings: true } },
       },
     }),
@@ -51,7 +52,7 @@ export async function createRoute(input: CreateRouteInput, createdById: string) 
   return prisma.route.create({
     data: { ...input, createdById },
     include: {
-      createdBy: { select: { id: true, name: true } },
+      createdBy: { select: PUBLIC_USER_SELECT },
     },
   });
 }
@@ -77,7 +78,7 @@ export async function updateRoute(
     where: { id: routeId },
     data: { ...input },
     include: {
-      createdBy: { select: { id: true, name: true } },
+      createdBy: { select: PUBLIC_USER_SELECT },
     },
   });
 }
@@ -102,7 +103,7 @@ export async function setRouteCover(
     where: { id: routeId },
     data: { coverImageUrl },
     include: {
-      createdBy: { select: { id: true, name: true } },
+      createdBy: { select: PUBLIC_USER_SELECT },
     },
   });
   // Si la ruta ya tenía portada, se borra el archivo anterior para
@@ -120,7 +121,7 @@ export async function getRouteById(id: string) {
     prisma.route.findUnique({
       where: { id },
       include: {
-        createdBy: { select: { id: true, name: true } },
+        createdBy: { select: PUBLIC_USER_SELECT },
         meetups: {
           orderBy: { dateTime: 'asc' },
           select: { id: true, dateTime: true, meetingPoint: true, totalSpots: true, status: true, cancelCutoffHours: true },

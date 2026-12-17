@@ -9,11 +9,11 @@ import { AppError } from '../lib/errors';
 
 type Hit = { count: number; resetAt: number };
 
-export function rateLimit({ windowMs, max }: { windowMs: number; max: number }) {
+export function rateLimit({ windowMs, max, keyByUser = false }: { windowMs: number; max: number; keyByUser?: boolean }) {
   const hits = new Map<string, Hit>();
 
   return (req: Request, _res: Response, next: NextFunction): void => {
-    const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    const key = keyByUser && req.user ? `user:${req.user.id}` : req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const now = Date.now();
     const entry = hits.get(key);
 

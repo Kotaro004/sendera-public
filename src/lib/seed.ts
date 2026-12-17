@@ -98,22 +98,24 @@ export async function seedDatabase(): Promise<void> {
   const marta = await prisma.user.create({
     data: {
       name: 'Marta Soler',
+      username: 'marta_soler',
+      bio: 'Organizo salidas por Collserola y Montserrat casi cada semana.',
       email: 'marta@sendera.test',
       passwordHash,
       role: Role.ORGANIZER,
     },
   });
   const jordi = await prisma.user.create({
-    data: { name: 'Jordi Puig', email: 'jordi@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Jordi Puig', username: 'jordi_puig', email: 'jordi@sendera.test', passwordHash, role: Role.PARTICIPANT },
   });
   const laia = await prisma.user.create({
-    data: { name: 'Laia Ferrer', email: 'laia@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Laia Ferrer', username: 'laia_ferrer', bio: 'Fan del Garraf y de las rutas con mar.', email: 'laia@sendera.test', passwordHash, role: Role.PARTICIPANT },
   });
   const pol = await prisma.user.create({
-    data: { name: 'Pol Vila', email: 'pol@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Pol Vila', username: 'pol_vila', email: 'pol@sendera.test', passwordHash, role: Role.PARTICIPANT },
   });
   const admin = await prisma.user.create({
-    data: { name: 'Admin Sendera', email: 'admin@sendera.test', passwordHash, role: Role.ADMIN },
+    data: { name: 'Admin Sendera', username: 'admin_sendera', email: 'admin@sendera.test', passwordHash, role: Role.ADMIN },
   });
 
   const collserola = await prisma.route.create({

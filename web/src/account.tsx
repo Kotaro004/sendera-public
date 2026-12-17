@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type Meetup, type Page, type RegStatus, type Role, type Route, type User } from './api';
-import { Failed, Field, Loading, Pager, canOrganize, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
+import { Avatar, Failed, Field, Loading, Pager, canOrganize, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
 import { localized, tr } from './i18n';
 
 export function SignIn() {
@@ -14,11 +14,14 @@ export function SignIn() {
       <form className="stack" onSubmit={(e) => {
         const v = formValues(e);
         run(async () => {
-          const res = await api<{ token: string; user: User }>(`/auth/${isNew ? 'register' : 'login'}`, 'POST', v);
+          const body: Record<string, string> = { ...v };
+          if (!body.username?.trim()) delete body.username;
+          const res = await api<{ token: string; user: User }>(`/auth/${isNew ? 'register' : 'login'}`, 'POST', body);
           signIn(res.token, res.user); return `Hola, ${res.user.name}.`;
         });
       }}>
         {isNew && <Field label={tr("Nombre")}><input name="name" required minLength={2} maxLength={100} autoComplete="name" /></Field>}
+        {isNew && <Field label={tr("Nombre de usuario (opcional)")}><input name="username" minLength={3} maxLength={20} pattern="[a-zA-Z0-9_]+" autoComplete="username" placeholder="@tu_usuario" /></Field>}
         <Field label={tr("Email")}><input name="email" type="email" required autoComplete="email" /></Field>
         <Field label={isNew ? tr("Contraseña (mínimo 8 caracteres)") : tr("Contraseña")}><input name="password" type="password" required minLength={isNew ? 8 : 1} autoComplete={isNew ? 'new-password' : 'current-password'} /></Field>
         {isNew && (
@@ -42,7 +45,7 @@ type Notice = { id: string; title: string; message: string; titleCa?: string | n
 type MyReg = { id: string; status: RegStatus; meetup: Meetup };
 
 export function Account() {
-  const { user, signOut } = useApp();
+  const { user, signOut, updateUser } = useApp();
   const { busy, run } = useAction();
   const [page, setPage] = useState(1);
   const regs = useLoad(() => api<Page<MyReg>>(`/me/registrations?limit=10&page=${page}`), [page]);
@@ -52,8 +55,60 @@ export function Account() {
 
   return (
     <div className="detail">
-      <div className="title-line"><h1>{user!.name}</h1><button className="btn" onClick={signOut}>{tr("Cerrar sesión")}</button></div>
-      <p className="muted">{user!.email}</p>
+      <div className="title-line">
+        <div className="profile-head">
+          <Avatar user={user!} size={64} />
+          <div>
+            <h1>{user!.name}</h1>
+            <p className="muted">{user!.username ? `@${user!.username} · ` : ''}{user!.email}</p>
+            {user!.username && <a href={`#/u/${user!.username}`}>{tr('Ver mi perfil público')}</a>}
+          </div>
+        </div>
+        <button className="btn" onClick={signOut}>{tr("Cerrar sesión")}</button>
+      </div>
+      {user!.bio && <p className="prose">{user!.bio}</p>}
+
+      <section>
+        <h2>{tr('Mi perfil')}</h2>
+        <form className="stack" key={`${user!.username}-${user!.name}`} onSubmit={(e) => {
+          const v = formValues(e);
+          run(async () => {
+            const updated = await api<User>('/me/profile', 'PATCH', {
+              name: v.name, username: v.username?.trim() || undefined, bio: v.bio?.trim() ? v.bio.trim() : null,
+            });
+            updateUser({ ...user!, ...updated });
+            return tr('Perfil guardado.');
+          });
+        }}>
+          <Field label={tr('Nombre')}><input name="name" required minLength={2} maxLength={100} defaultValue={user!.name} /></Field>
+          <Field label={tr('Nombre de usuario')}><input name="username" required minLength={3} maxLength={20} pattern="[a-zA-Z0-9_]+" defaultValue={user!.username ?? ''} placeholder="@tu_usuario" /></Field>
+          <Field label={tr('Bio (opcional)')}><textarea name="bio" rows={2} maxLength={280} defaultValue={user!.bio ?? ''} placeholder={tr('Cuéntale al grupo quién eres')} /></Field>
+          <button className="btn" disabled={busy}>{tr('Guardar perfil')}</button>
+        </form>
+        <form className="stack" onSubmit={(e) => {
+          e.preventDefault(); const form = e.currentTarget;
+          run(async () => {
+            const updated = await api<User>('/me/avatar', 'POST', new FormData(form));
+            updateUser({ ...user!, ...updated }); form.reset();
+            return tr('Avatar actualizado.');
+          });
+        }}>
+          <Field label={tr('Foto de perfil (JPG, PNG o WebP, máximo 2 MB)')}>
+            <input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required />
+          </Field>
+          <div className="buttons">
+            <button className="btn" disabled={busy}>{tr('Subir avatar')}</button>
+            {user!.avatarUrl && (
+              <button type="button" className="btn" disabled={busy} onClick={() => run(async () => {
+                const updated = await api<User>('/me/avatar', 'DELETE');
+                updateUser({ ...user!, ...updated });
+                return tr('Avatar borrado.');
+              })}>{tr('Quitar avatar')}</button>
+            )}
+          </div>
+          <p className="muted">{tr('Las fotos se guardan en el servidor y pueden perderse si se reinicia.')}</p>
+        </form>
+      </section>
 
       {!!notices.data?.data.length && (
         <section>
@@ -132,7 +187,7 @@ function Admin() {
           <ul className="plain">
             {users.data.data.map((u) => (
               <li key={u.id} className="comment">
-                <div><strong>{u.name}</strong><p className="muted">{u.email}</p></div>
+                <div><strong>{u.name}</strong>{u.username && <span className="muted"> @{u.username}</span>}<p className="muted">{u.email}</p></div>
                 {u.id === user!.id ? <span className="muted">{tr(ROLES[u.role])} ({tr('Tú')})</span> : (
                   <select aria-label={`${tr('Rol de ')}${u.name}`} value={u.role} disabled={busy} onChange={(e) => {
                     const role = e.target.value;

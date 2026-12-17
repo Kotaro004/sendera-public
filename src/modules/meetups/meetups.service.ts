@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import { promoteWaitlist } from '../registrations/registrations.service';
@@ -54,7 +55,7 @@ export async function listMeetups(filters: MeetupFilters, pagination: Pagination
       take: pagination.limit,
       include: {
         route: { select: { id: true, title: true, zone: true, difficulty: true } },
-        organizer: { select: { id: true, name: true } },
+        organizer: { select: PUBLIC_USER_SELECT },
         _count: { select: { registrations: true } },
       },
     }),
@@ -88,7 +89,7 @@ export async function createMeetup(input: CreateMeetupInput, organizerId: string
     },
     include: {
       route: { select: { id: true, title: true, zone: true } },
-      organizer: { select: { id: true, name: true } },
+      organizer: { select: PUBLIC_USER_SELECT },
     },
   });
 }
@@ -98,7 +99,7 @@ export async function getMeetupById(id: string) {
     where: { id },
     include: {
       route: true,
-      organizer: { select: { id: true, name: true } },
+      organizer: { select: PUBLIC_USER_SELECT },
       registrations: {
         select: {
           id: true,
@@ -108,7 +109,7 @@ export async function getMeetupById(id: string) {
           createdAt: true,
           // Lista pública de asistentes: solo el nombre, nunca el
           // email (Fase 4). El email no se expone en el detalle.
-          user: { select: { id: true, name: true } },
+          user: { select: PUBLIC_USER_SELECT },
         },
       },
       _count: { select: { registrations: true } },
@@ -121,7 +122,7 @@ export async function getMeetupById(id: string) {
   // y si confirmaron asistencia (Fase 4).
   const attendees = meetup.registrations
     .filter((r) => r.status === 'CONFIRMADA')
-    .map((r) => ({ userId: r.userId, name: r.user.name, attendanceConfirmed: r.attendanceConfirmed }));
+    .map((r) => ({ userId: r.userId, name: r.user.name, username: r.user.username, avatarUrl: r.user.avatarUrl, attendanceConfirmed: r.attendanceConfirmed }));
   return { ...meetup, attendees };
 }
 
@@ -185,7 +186,7 @@ export async function updateMeetup(
       where: { id },
       include: {
         route: { select: { id: true, title: true, zone: true } },
-        organizer: { select: { id: true, name: true } },
+        organizer: { select: PUBLIC_USER_SELECT },
         registrations: { select: { id: true, userId: true, status: true } },
       },
     });
@@ -219,7 +220,7 @@ export async function cancelMeetup(id: string, user: { id: string; role: string 
       data: { status: 'CANCELADA' },
       include: {
         route: { select: { id: true, title: true, zone: true } },
-        organizer: { select: { id: true, name: true } },
+        organizer: { select: PUBLIC_USER_SELECT },
       },
     });
   });

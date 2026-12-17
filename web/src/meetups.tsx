@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LuCheck, LuChevronLeft, LuMapPin, LuSearch, LuTrash2 } from 'react-icons/lu';
 import { api, type Meetup, type MeetupProposal, type Page, type ProposalStatus, type RegStatus, type Route } from './api';
-import { Confirm, Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, Stats, difficultyLabel, formValues, longDate, time, useAction, useApp, useLoad } from './ui';
+import { Confirm, Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, ParallaxCover, Stats, UserChip, difficultyLabel, formValues, longDate, time, useAction, useApp, useLoad } from './ui';
+import { Comments, MeetupPhotos } from './social';
 import { WeatherForecast } from './weather';
 import { locale, localized, tr } from './i18n';
+// Escena épica generada (agujas tipo Montserrat al amanecer, mar de
+// nubes): plano de fondo del hero parallax, con niebla, pájaros y
+// silueta cercana en capas SVG/CSS a distinta velocidad.
+import { heroPhoto } from './assets/hero-image';
 
 const myReg = (m: Meetup, userId?: string) => m.registrations.find((r) => r.userId === userId && r.status !== 'CANCELADA');
 
@@ -44,6 +49,62 @@ function MeetupRow({ m }: { m: Meetup }) {
   );
 }
 
+
+/** Portada con parallax fotográfico: panorámica real de Montserrat
+ * ampliada dentro de su marco, desplazándose más despacio que el
+ * scroll; degradado oscuro encima para legibilidad y texto que se
+ * mueve más rápido y se desvanece (transform + rAF, listener pasivo).
+ * Sin efecto con prefers-reduced-motion y menos recorrido en móvil. */
+function Hero() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const h = el.offsetHeight || 1;
+      const y = Math.min(Math.max(scrollY, 0), h);
+      const k = innerWidth < 720 ? 0.65 : 1;
+      el.style.setProperty('--p-photo', `${(y * 0.42 * k).toFixed(1)}px`);
+      el.style.setProperty('--p-mist', `${(y * 0.22 * k).toFixed(1)}px`);
+      el.style.setProperty('--p-birds', `${(y * 0.3 * k).toFixed(1)}px`);
+      el.style.setProperty('--p-near', `${(-y * 0.12 * k).toFixed(1)}px`);
+      el.style.setProperty('--p-text', `${(y * 0.55 * k).toFixed(1)}px`);
+      el.style.setProperty('--p-fade', `${Math.max(0, 1 - y / (h * 0.85)).toFixed(3)}`);
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll, { passive: true });
+    return () => { removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); cancelAnimationFrame(raf); };
+  }, []);
+  return (
+    <section className="hero" ref={ref}>
+      <img className="hero-photo" src={heroPhoto} alt="" aria-hidden="true" />
+      <div className="hero-mist hero-mist-a" aria-hidden="true" />
+      <svg className="hero-birds" viewBox="0 0 1440 400" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+        <path d="M1062 86 q5 -5 10 0 q5 -5 10 0 M1112 110 q4 -4 8 0 q4 -4 8 0 M1018 124 q4 -4 8 0 q4 -4 8 0" fill="none" />
+      </svg>
+      <div className="hero-shade" aria-hidden="true" />
+      <svg className="hero-near" viewBox="0 0 1440 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path d="M0 400 L0 378 L140 360 L300 376 L470 350 L650 372 L840 346 L1020 368 L1200 352 L1440 374 L1440 400 Z" />
+        <path className="hero-trail" d="M90 400 C 340 380, 610 384, 860 360 S 1230 362, 1440 376" fill="none" />
+        <g className="hero-hiker" transform="translate(884 312)">
+          <circle cx="2" cy="0" r="4" />
+          <path d="M1 5 L-1 19 M-1 19 L-8 33 M-1 19 L7 26 L9 38 M0 9 L10 15 M0 10 L-9 17" fill="none" />
+          <rect x="-12" y="5" width="8" height="14" rx="3.5" />
+          <path d="M10 15 L15 37 M-9 17 L-14 35" fill="none" />
+        </g>
+      </svg>
+      <div className="hero-text">
+        <h1>{tr("Próximas quedadas")}</h1>
+        <p>{tr("Senderismo y quedadas en Barcelona y Catalunya")}</p>
+      </div>
+    </section>
+  );
+}
+
 export function MeetupList() {
   const [filters, setFilters] = useState({ q: '', difficulty: '', zone: '' });
   const [page, setPage] = useState(1);
@@ -63,7 +124,7 @@ export function MeetupList() {
 
   return (
     <>
-      <h1>{tr("Próximas quedadas")}</h1>
+      <Hero />
       <form className="filters" role="search" onSubmit={(e) => set({ q: formValues(e).q.trim() })}>
         <div className="search">
           <input name="q" type="search" placeholder={tr("Ruta o punto de encuentro")} aria-label={tr("Buscar quedadas")} />
@@ -123,46 +184,6 @@ export const meetupBody = (v: Record<string, string>) => ({
   descriptionCa: v.descriptionCa?.trim() ? v.descriptionCa : undefined,
 });
 
-function Comments({ meetupId }: { meetupId: string }) {
-  const { user } = useApp();
-  const { busy, run } = useAction();
-  const [page, setPage] = useState(1);
-  const list = useLoad(() => api<Page<{ id: string; text: string; createdAt: string; user: { id: string; name: string } }>>(`/meetups/${meetupId}/comments?limit=20&page=${page}`), [meetupId, page]);
-  return (
-    <section>
-      <h2>{tr("Comentarios")}</h2>
-      {list.error ? <Failed message={list.error} retry={list.reload} /> : !list.data ? <Loading rows={1} /> : (
-        <>
-          {!list.data.data.length && <p className="muted">{tr("Nadie ha comentado todavía. Pregunta lo que necesites saber antes de ir.")}</p>}
-          <ul className="plain">
-            {list.data.data.map((c) => (
-              <li key={c.id} className="comment">
-                <div><strong>{c.user.name}</strong> <span className="muted">{new Date(c.createdAt).toLocaleDateString(locale())}</span><p>{c.text}</p></div>
-                {user && (user.id === c.user.id || user.role === 'ADMIN') && (
-                  <button className="btn icon" aria-label={`${tr('Borrar el comentario de ')}${c.user.name}`} disabled={busy}
-                    onClick={() => run(async () => { await api(`/meetups/${meetupId}/comments/${c.id}`, 'DELETE'); list.reload(); return tr("Comentario borrado."); })}>
-                    <LuTrash2 aria-hidden="true" />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <Pager page={page} totalPages={list.data.totalPages} onPage={setPage} />
-        </>
-      )}
-      {user ? (
-        <form className="stack" onSubmit={(e) => {
-          const form = e.currentTarget; const { text } = formValues(e);
-          run(async () => { await api(`/meetups/${meetupId}/comments`, 'POST', { text }); form.reset(); list.reload(); return tr("Comentario publicado."); });
-        }}>
-          <textarea name="text" required maxLength={500} rows={2} aria-label={tr("Tu comentario")} placeholder={tr("Escribe un comentario")} />
-          <button className="btn" disabled={busy}>{tr("Publicar comentario")}</button>
-        </form>
-      ) : <p><a href="#/entrar">{tr("Entra")}</a> {tr("para comentar.")}</p>}
-    </section>
-  );
-}
-
 const PROPOSAL_STATUS: Record<ProposalStatus, string> = {
   ABIERTA: 'Propuesta abierta', ACEPTADA: 'Propuesta aceptada',
   RECHAZADA: 'Propuesta rechazada', CANCELADA: 'Propuesta cancelada',
@@ -202,12 +223,12 @@ function Proposals({ meetupId, dateTime, mine, manages, live, reloadMeetup }: {
             return (
               <article key={p.id} className="panel">
                 <p><strong>{tr("Fecha propuesta")}: {longDate(p.proposedDateTime)}, {time(p.proposedDateTime)}</strong></p>
-                <p className="muted">{tr("Propuesta por")} {p.proposedBy.name} · {tr(PROPOSAL_STATUS[p.status])}</p>
+                <p className="muted">{tr("Propuesta por")} <UserChip user={p.proposedBy} /> · {tr(PROPOSAL_STATUS[p.status])}</p>
                 {p.note && <p className="prose">{p.note}</p>}
                 <p>{tr("A favor")}: {p.yesCount} · {tr("En contra")}: {p.noCount}</p>
                 {p.votes.length ? (
                   <ul className="plain">
-                    {p.votes.map((v) => <li key={v.id}>{v.user.name} — {v.vote ? tr("A favor") : tr("En contra")}</li>)}
+                    {p.votes.map((v) => <li key={v.id}><UserChip user={v.user} /> — {v.vote ? tr("A favor") : tr("En contra")}</li>)}
                   </ul>
                 ) : <p className="muted">{tr("Aún no hay votos.")}</p>}
                 {myVote && <p className="mine">{myVote.vote ? tr("Tu voto: a favor") : tr("Tu voto: en contra")}</p>}
@@ -301,9 +322,10 @@ export function MeetupDetail({ id }: { id: string }) {
       {localized(m.description, m.descriptionCa) && <p className="prose">{localized(m.description, m.descriptionCa)}</p>}
       <section>
         <h2>{tr("La ruta")}</h2>
-        {m.route.coverImageUrl && <img className="cover" src={m.route.coverImageUrl} alt={`${tr('Foto de ')}${m.route.title}`} />}
+        {m.route.coverImageUrl && <ParallaxCover src={m.route.coverImageUrl} alt={`${tr('Foto de ')}${m.route.title}`} />}
         <p className="prose">{localized(m.route.description, m.route.descriptionCa)}</p>
-        <p className="muted">{m.route.zone} · {m.route.terrainType} · Organiza {m.organizer.name}</p>
+        <p className="muted">{m.route.zone} · {m.route.terrainType}</p>
+        <p className="organizer-line"><span className="muted">{tr('Organiza')}</span> <UserChip user={m.organizer} /></p>
         <MetricsPanel route={m.route} />
         <section aria-label={tr('Previsión del día')}>
           <h2>{tr('Previsión del día')}</h2>
@@ -315,11 +337,17 @@ export function MeetupDetail({ id }: { id: string }) {
         <h2>{tr("Quién va")} <span className="count">{m.attendees.length} de {m.totalSpots}</span></h2>
         {m.attendees.length ? (
           <ul className="people">
-            {m.attendees.map((p) => <li key={p.userId}>{p.name}{p.attendanceConfirmed && <><LuCheck aria-hidden="true" /><span className="sr"> ({tr("confirmado")})</span></>}</li>)}
+            {m.attendees.map((p) => (
+              <li key={p.userId}>
+                <UserChip user={{ id: p.userId, name: p.name, username: p.username, avatarUrl: p.avatarUrl, role: 'PARTICIPANT' }} />
+                {p.attendanceConfirmed && <><LuCheck aria-hidden="true" /><span className="sr"> ({tr("confirmado")})</span></>}
+              </li>
+            ))}
           </ul>
         ) : <p className="muted">{tr("Aún no se ha apuntado nadie.")}</p>}
       </section>
-      <Comments meetupId={id} />
+      <MeetupPhotos meetupId={id} organizerId={m.organizerId} />
+      <Comments kind="meetups" id={id} />
       {user && (mine || manages) && (
         <Proposals meetupId={id} dateTime={m.dateTime} mine={mine} manages={manages} live={live} reloadMeetup={reload} />
       )}

@@ -2,7 +2,29 @@ import { getLanguage, tr } from './i18n';
 export type Role = 'PARTICIPANT' | 'ORGANIZER' | 'ADMIN';
 export type Difficulty = 'FACIL' | 'MEDIA' | 'DIFICIL';
 export type RegStatus = 'CONFIRMADA' | 'LISTA_ESPERA' | 'CANCELADA';
-export interface User { id: string; name: string; email: string; role: Role }
+export interface User {
+  id: string; name: string; email: string; role: Role;
+  username?: string | null; avatarUrl?: string | null; bio?: string | null;
+}
+/** Usuario público: lo que se ve de otra persona, nunca su email. */
+export interface PublicUser {
+  id: string; name: string; username?: string | null;
+  avatarUrl?: string | null; role: Role;
+}
+export interface CommentItem {
+  id: string; text: string; createdAt: string; user: PublicUser;
+  likeCount: number; likedByMe: boolean;
+}
+export interface MeetupPhoto {
+  id: string; meetupId: string; imageUrl: string; caption?: string | null;
+  createdAt: string; user: PublicUser;
+}
+export interface PublicProfile extends PublicUser {
+  bio?: string | null; createdAt: string;
+  stats: { organizedCount: number; attendedCount: number; upcomingCount: number; photosCount: number; commentsCount: number };
+  recentMeetups: { id: string; dateTime: string; meetingPoint: string; status: string; route: { id: string; title: string; zone: string } }[];
+  recentPhotos: { id: string; imageUrl: string; caption?: string | null; meetupId: string; createdAt: string }[];
+}
 export type TrailStatus = 'ABIERTO' | 'PRECAUCION' | 'CERRADO';
 export interface RoutePhoto {
   id: string; routeId: string; imageUrl: string;
@@ -11,7 +33,7 @@ export interface RoutePhoto {
 export interface Route {
   id: string; title: string; description: string; zone: string; distanceKm: number;
   elevationM: number; durationMin: number; difficulty: Difficulty; terrainType: string;
-  coverImageUrl?: string | null; createdById: string; averageRating?: number | null;
+  coverImageUrl?: string | null; createdById: string; createdBy?: PublicUser; averageRating?: number | null;
   // Punto de inicio y guía escrita (Fase 5); null si la ruta no los tiene.
   latitude?: number | null; longitude?: number | null; guide?: string | null;
   // Contenido en catalán (v0.6.0); null si la ruta no lo tiene. El
@@ -36,15 +58,15 @@ export interface Meetup {
   // Descripción en catalán (v0.6.0); null si la quedada no la tiene.
   descriptionCa?: string | null;
   status: 'ABIERTA' | 'COMPLETA' | 'CANCELADA'; cancelCutoffHours: number; organizerId: string;
-  organizer: { id: string; name: string }; route: Route; registrations: Registration[];
-  attendees: { userId: string; name: string; attendanceConfirmed: boolean }[];
+  organizer: PublicUser; route: Route; registrations: Registration[];
+  attendees: { userId: string; name: string; username?: string | null; avatarUrl?: string | null; attendanceConfirmed: boolean }[];
 }
 export interface Page<T> { data: T[]; page: number; total: number; totalPages: number }
 
 export type ProposalStatus = 'ABIERTA' | 'ACEPTADA' | 'RECHAZADA' | 'CANCELADA';
-export interface ProposalVote { id: string; userId: string; vote: boolean; user: { id: string; name: string } }
+export interface ProposalVote { id: string; userId: string; vote: boolean; user: PublicUser }
 export interface MeetupProposal {
-  id: string; meetupId: string; proposedBy: { id: string; name: string };
+  id: string; meetupId: string; proposedBy: PublicUser;
   proposedDateTime: string; note?: string | null; status: ProposalStatus;
   eligibleUserIds: string[]; createdAt: string; resolvedAt?: string | null;
   votes: ProposalVote[]; yesCount: number; noCount: number; votedCount: number; eligibleCount: number;

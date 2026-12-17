@@ -52,6 +52,12 @@ enum ProposalStatus {
 model User {
   id            String         @id @default(uuid())
   name          String
+  // Nombre de usuario público único (@usuario), sin la arroba.
+  // Nullable para cuentas anteriores: se genera al arrancar y en
+  // el login (ver src/lib/username.ts), sin romper el acceso.
+  username      String?        @unique
+  avatarUrl     String?
+  bio           String?
   email         String         @unique
   passwordHash  String
   role          Role           @default(PARTICIPANT)
@@ -66,6 +72,8 @@ model User {
   notifications Notification[]
   proposalsProposed MeetupProposal[] @relation("ProposalProposedBy")
   proposalVotes     ProposalVote[]
+  meetupPhotos  MeetupPhoto[]
+  commentLikes  CommentLike[]
 
   @@map("users")
 }
@@ -119,6 +127,7 @@ model Route {
   trailStatusNote   String?
   trailStatusNoteCa String?
   photos       RoutePhoto[]
+  comments     Comment[]
   createdById  String
   createdBy    User     @relation("RouteCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
   meetups      Meetup[]
@@ -172,6 +181,7 @@ model Meetup {
   cancelCutoffHours Int         @default(24)
   registrations    Registration[]
   comments         Comment[]
+  photos           MeetupPhoto[]
   notifications    Notification[]
   // Propuestas de cambio de día/hora (v0.7.0).
   proposals        MeetupProposal[]
@@ -305,18 +315,56 @@ model ProposalVote {
   @@map("proposal_votes")
 }
 
-// Comentario en una quedada (Fase 4). Texto corto (máx. 500
-// caracteres). Lo borran su autor o un ADMIN.
+// Comentario en una quedada (Fase 4) o en una ruta. Texto corto
+// (máx. 500 caracteres). Exactamente uno de meetupId/routeId va
+// relleno (lo garantiza el servicio). Lo borran su autor o un ADMIN.
 model Comment {
+  id        String        @id @default(uuid())
+  meetupId  String?
+  meetup    Meetup?       @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  routeId   String?
+  route     Route?        @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime      @default(now())
+  likes     CommentLike[]
+
+  @@index([meetupId])
+  @@index([routeId])
+  @@index([userId])
+  @@map("comments")
+}
+
+// Me gusta en un comentario: uno por usuario y comentario.
+model CommentLike {
+  id        String   @id @default(uuid())
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId])
+  @@index([commentId])
+  @@map("comment_likes")
+}
+
+// Foto subida por un usuario a la galería de una quedada.
+// imageUrl es un archivo en /uploads/... (disco local; en Render
+// free es efímero y se pierde al redesplegar, asumido para el
+// portfolio). La borran su autor, el organizador o un ADMIN.
+model MeetupPhoto {
   id        String   @id @default(uuid())
   meetupId  String
   meetup    Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  text      String
+  imageUrl  String
+  caption   String?
   createdAt DateTime @default(now())
 
   @@index([meetupId])
   @@index([userId])
-  @@map("comments")
+  @@map("meetup_photos")
 }

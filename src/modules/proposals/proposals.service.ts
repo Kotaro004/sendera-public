@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors';
 import { createProposalNotification } from '../notifications/notifications.service';
 import type { CreateProposalInput } from './proposals.schemas';
@@ -28,14 +29,14 @@ async function lockMeetup(
 }
 
 const proposalInclude = {
-  proposedBy: { select: { id: true, name: true } },
+  proposedBy: { select: PUBLIC_USER_SELECT },
   votes: {
     orderBy: { createdAt: 'asc' },
     select: {
       id: true,
       userId: true,
       vote: true,
-      user: { select: { id: true, name: true } },
+      user: { select: PUBLIC_USER_SELECT },
     },
   },
 } as const;

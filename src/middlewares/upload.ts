@@ -56,3 +56,47 @@ export const uploadPhoto = multer({
   fileFilter,
   limits: { fileSize: 5 * 1024 * 1024 },
 });
+
+// Avatar de perfil y fotos de quedada: mismo disco local. El avatar
+// se limita a 2 MB; las fotos de quedada, a 5 MB como las de ruta.
+export const uploadAvatar = multer({
+  storage,
+  fileFilter,
+  limits: { fileSize: 2 * 1024 * 1024 },
+});
+export const uploadMeetupPhoto = uploadPhoto;
+
+/**
+ * El mimetype lo declara el cliente y se puede falsificar: tras la
+ * subida se comprueba la firma real del archivo (magic bytes) y, si
+ * no es jpeg/png/webp de verdad, se borra y se rechaza.
+ */
+export function detectImageType(head: Buffer): 'jpeg' | 'png' | 'webp' | null {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpeg';
+  if (head.length >= 8 && head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (head.length >= 12 && head.subarray(0, 4).toString('ascii') === 'RIFF'
+    && head.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  return null;
+}
+
+export async function verifyUploadedImage(file: Express.Multer.File): Promise<void> {
+  const handle = await fs.promises.open(file.path, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    const { bytesRead } = await handle.read(head, 0, 16, 0);
+    if (!detectImageType(head.subarray(0, bytesRead))) {
+      await handle.close();
+      await fs.promises.unlink(file.path).catch(() => undefined);
+      throw new AppError(400, 'INVALID_FILE', 'El archivo no es una imagen jpeg, png o webp válida');
+    }
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/** Borra un archivo subido (/uploads/<nombre>) sin salir de uploads. */
+export async function deleteUploadedFile(imageUrl: string | null | undefined): Promise<void> {
+  if (!imageUrl?.startsWith('/uploads/')) return;
+  const name = path.basename(imageUrl);
+  await fs.promises.unlink(path.join(UPLOADS_DIR, name)).catch(() => undefined);
+}

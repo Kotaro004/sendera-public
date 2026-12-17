@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { LuArrowUpRight, LuClock, LuRoute } from 'react-icons/lu';
-import type { Difficulty, Route, User } from './api';
+import type { Difficulty, PublicUser, Route, User } from './api';
 import { locale, localized, tr } from './i18n';
 
-export const AppContext = createContext<{ user: User | null; notify: (text: string, ok?: boolean) => void; signIn: (token: string, user: User) => void; signOut: () => void }>(null!);
+export const AppContext = createContext<{ user: User | null; notify: (text: string, ok?: boolean) => void; signIn: (token: string, user: User) => void; signOut: () => void; updateUser: (user: User) => void }>(null!);
 export const useApp = () => useContext(AppContext);
 
 export const canOrganize = (u: User | null) => !!u && u.role !== 'PARTICIPANT';
@@ -181,4 +181,62 @@ export const formValues = (e: FormEvent<HTMLFormElement>) => {
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{tr(label)}</span>{children}</label>;
+}
+
+/** Foto de portada con parallax: la imagen, sobredimensionada dentro de
+ * su marco, se desplaza a otra velocidad que el scroll. Solo transform,
+ * listener pasivo + requestAnimationFrame; sin efecto si el usuario
+ * pide movimiento reducido. */
+export function ParallaxCover({ src, alt }: { src: string; alt: string }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const r = el.getBoundingClientRect();
+      const vh = innerHeight || 1;
+      if (r.bottom < 0 || r.top > vh) return;
+      const progress = Math.min(1, Math.max(0, (vh - r.top) / (vh + r.height)));
+      const amp = innerWidth < 720 ? 14 : 22;
+      el.style.setProperty('--py', `${((progress - 0.5) * 2 * amp).toFixed(1)}px`);
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll, { passive: true });
+    return () => { removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll); cancelAnimationFrame(raf); };
+  }, []);
+  return <div className="cover-wrap" ref={wrap}><img className="cover" src={src} alt={alt} /></div>;
+}
+
+
+/** Avatar: foto si la hay, inicial sobre tinte si no. */
+export function Avatar({ user, size = 36 }: { user: { name: string; avatarUrl?: string | null }; size?: number }) {
+  if (user.avatarUrl) {
+    return <img className="avatar" src={user.avatarUrl} alt="" width={size} height={size} loading="lazy" />;
+  }
+  const initial = user.name.trim().charAt(0).toUpperCase() || '?';
+  return (
+    <span className="avatar avatar-initial" style={{ width: size, height: size, fontSize: size * 0.45 }} aria-hidden="true">
+      {initial}
+    </span>
+  );
+}
+
+/** Nombre + @usuario enlazando al perfil público. */
+export function UserChip({ user, showName = true }: { user: PublicUser; showName?: boolean }) {
+  const label = (
+    <>
+      <Avatar user={user} size={28} />
+      <span className="user-chip-text">
+        {showName && <strong>{user.name}</strong>}
+        {user.username && <span className="muted">@{user.username}</span>}
+      </span>
+    </>
+  );
+  return user.username
+    ? <a className="user-chip" href={`#/u/${user.username}`}>{label}</a>
+    : <span className="user-chip">{label}</span>;
 }

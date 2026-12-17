@@ -46,3 +46,15 @@ export function requireRole(...roles: string[]) {
     next();
   };
 }
+
+/** Autenticación opcional: rellena req.user si hay token válido. */
+export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (header?.startsWith('Bearer ')) {
+    try {
+      const payload = verifyToken(header.slice('Bearer '.length).trim());
+      req.user = { id: payload.sub, email: payload.email, role: payload.role };
+    } catch { /* token inválido: se trata como anónimo */ }
+  }
+  next();
+}

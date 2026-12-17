@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { LuChevronLeft, LuHeart, LuSearch, LuStar } from 'react-icons/lu';
-import { api, type Page, type Route } from './api';
+import { api, type Page, type PublicUser, type Route } from './api';
+import { Comments } from './social';
 import { RouteMap } from './map';
 import { MeetupFields, meetupBody } from './meetups';
-import { Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, Stats, canOrganize, difficultyLabel, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
+import { Empty, Failed, Field, Level, Loading, MetricsPanel, Pager, ParallaxCover, Stats, UserChip, canOrganize, difficultyLabel, formValues, shortDate, time, useAction, useApp, useLoad } from './ui';
 import { locale, localized, tr } from './i18n';
 
 const levels = () => (['FACIL', 'MEDIA', 'DIFICIL'] as const).map((d) => <option key={d} value={d}>{difficultyLabel(d)}</option>);
@@ -123,7 +124,7 @@ export function RouteList() {
   );
 }
 
-type Rating = { id: string; score: number; comment: string | null; user: { id: string; name: string } };
+type Rating = { id: string; score: number; comment: string | null; user: PublicUser };
 
 export function RouteDetail({ id }: { id: string }) {
   const { user } = useApp();
@@ -147,8 +148,9 @@ export function RouteDetail({ id }: { id: string }) {
         <p className="place">{r.zone} · {r.terrainType}</p>
         <div className="meta"><Level value={r.difficulty} /><Stats route={r} /></div>
       </header>
-      {r.coverImageUrl && <img className="cover" src={r.coverImageUrl} alt={`${tr('Foto de ')}${r.title}`} />}
+      {r.coverImageUrl && <ParallaxCover src={r.coverImageUrl} alt={`${tr('Foto de ')}${r.title}`} />}
       <p className="prose">{localized(r.description, r.descriptionCa)}</p>
+      {r.createdBy && <p className="organizer-line"><span className="muted">{tr('Ruta creada por')}</span> <UserChip user={r.createdBy} /></p>}
 
       <MetricsPanel route={r} />
 
@@ -242,7 +244,7 @@ export function RouteDetail({ id }: { id: string }) {
         {ratings.error ? <Failed message={ratings.error} retry={ratings.reload} /> : !ratings.data ? <Loading rows={1} /> : (
           <>
             {!ratings.data.data.length && <p className="muted">{tr("Sin valoraciones todavía.")}</p>}
-            <ul className="plain">{ratings.data.data.map((x) => <li key={x.id} className="comment"><div><strong>{x.user.name}</strong> <span className="muted">{x.score} de 5</span>{x.comment && <p>{x.comment}</p>}</div></li>)}</ul>
+            <ul className="plain">{ratings.data.data.map((x) => <li key={x.id} className="comment"><div><UserChip user={x.user} /> <span className="muted">{x.score} de 5</span>{x.comment && <p>{x.comment}</p>}</div></li>)}</ul>
             {user && (
               <form className="stack" key={own?.id ?? 'new'} onSubmit={(e) => {
                 const v = formValues(e);
@@ -256,6 +258,8 @@ export function RouteDetail({ id }: { id: string }) {
           </>
         )}
       </section>
+
+      <Comments kind="routes" id={id} />
 
       {manages && (
         <section>

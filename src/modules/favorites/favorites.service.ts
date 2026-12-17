@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { notFound } from '../../lib/errors';
 
 export async function addFavorite(userId: string, routeId: string) {
@@ -46,7 +47,7 @@ export async function listMyFavorites(userId: string) {
     include: {
       route: {
         include: {
-          createdBy: { select: { id: true, name: true } },
+          createdBy: { select: PUBLIC_USER_SELECT },
           _count: { select: { favorites: true, ratings: true } },
         },
       },

@@ -266,7 +266,7 @@ describe('routes — creación (servicio, con Prisma mockeado)', () => {
 
     expect(prisma.route.create).toHaveBeenCalledWith({
       data: { ...validRoute, createdById: 'user-1' },
-      include: { createdBy: { select: { id: true, name: true } } },
+      include: { createdBy: { select: { id: true, name: true, username: true, avatarUrl: true, role: true } } },
     });
     expect(result.id).toBe('route-1');
   });
@@ -292,7 +292,7 @@ describe('routes — edición (servicio, con Prisma mockeado)', () => {
     expect(prisma.route.update).toHaveBeenCalledWith({
       where: { id: 'route-1' },
       data: { latitude: 41.42152, longitude: 2.11907, guide: 'Guía nueva.' },
-      include: { createdBy: { select: { id: true, name: true } } },
+      include: { createdBy: { select: { id: true, name: true, username: true, avatarUrl: true, role: true } } },
     });
     expect(result.latitude).toBe(41.42152);
     expect(result.guide).toBe('Guía nueva.');

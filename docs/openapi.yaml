@@ -1093,6 +1093,267 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /routes/{id}/comments:
+    get:
+      tags: [Rutas]
+      summary: Listar los comentarios de una ruta
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Comentarios paginados con autor (@usuario y avatar), me gusta y likedByMe si hay sesión.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Rutas]
+      summary: Comentar en una ruta (máx. 500 caracteres, límite anti-spam por usuario)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '201':
+          description: Comentario creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Demasiados comentarios seguidos.
+  /meetups/{id}/comments/{commentId}/like:
+    post:
+      tags: [Quedadas]
+      summary: Dar o quitar me gusta a un comentario de quedada
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: commentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Estado del me gusta tras alternar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  likeCount: { type: integer }
+                  likedByMe: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /routes/{id}/comments/{commentId}/like:
+    post:
+      tags: [Rutas]
+      summary: Dar o quitar me gusta a un comentario de ruta
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: commentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Estado del me gusta tras alternar.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  likeCount: { type: integer }
+                  likedByMe: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/photos:
+    get:
+      tags: [Quedadas]
+      summary: Galería de fotos de la quedada subidas por los usuarios
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Fotos, las más recientes primero, con su autor público.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MeetupPhoto'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Quedadas]
+      summary: Subir una foto a la quedada (jpeg/png/webp real, máx. 5 MB, 10 por persona)
+      description: Disco local en /uploads; en Render free es efímero y se pierde al redesplegar.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+                caption:
+                  type: string
+                  maxLength: 200
+      responses:
+        '201':
+          description: Foto subida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetupPhoto'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /meetups/{id}/photos/{photoId}:
+    delete:
+      tags: [Quedadas]
+      summary: Borrar una foto de la quedada
+      description: Solo quien la subió, el organizador o un ADMIN.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: photoId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Foto borrada.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /users/{username}:
+    get:
+      tags: [Yo]
+      summary: Perfil público por @usuario (sin email)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Nombre, @usuario, avatar, bio, rol, estadísticas, quedadas recientes y fotos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /me/profile:
+    patch:
+      tags: [Yo]
+      summary: Editar mi perfil (nombre, @usuario único y bio)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                username:
+                  type: string
+                  pattern: '^[a-z0-9_]{3,20}$'
+                  description: Único, minúsculas/números/guion bajo. 409 si está en uso.
+                bio: { type: string, maxLength: 280, nullable: true }
+      responses:
+        '200':
+          description: Perfil actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Ese nombre de usuario ya está en uso.
+  /me/avatar:
+    post:
+      tags: [Yo]
+      summary: Subir mi foto de perfil (jpeg/png/webp real, máx. 2 MB)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [avatar]
+              properties:
+                avatar:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Perfil con el avatar nuevo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [Yo]
+      summary: Quitar mi foto de perfil
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Perfil sin avatar.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /me:
     get:
       tags: [Yo]
@@ -1540,6 +1801,16 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/Role'
+        username:
+          type: string
+          nullable: true
+          example: boris_mitkov
+        avatarUrl:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
     Profile:
       allOf:
         - $ref: '#/components/schemas/PublicUser'
@@ -1576,6 +1847,10 @@ components:
           type: string
           enum: [PARTICIPANT, ORGANIZER]
           description: Opcional; por defecto PARTICIPANT. ADMIN no se puede pedir en registro.
+        username:
+          type: string
+          pattern: '^[a-z0-9_]{3,20}$'
+          description: Nombre de usuario público opcional; si falta se genera desde el nombre.
     LoginInput:
       type: object
       required: [email, password]
@@ -2319,6 +2594,46 @@ components:
           type: integer
         totalPages:
           type: integer
+    PublicAuthor:
+      type: object
+      description: Autor público; nunca incluye el email.
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        username: { type: string, nullable: true, example: boris_mitkov }
+        avatarUrl: { type: string, nullable: true }
+        role: { type: string, enum: [PARTICIPANT, ORGANIZER, ADMIN] }
+    MeetupPhoto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        meetupId: { type: string, format: uuid }
+        imageUrl: { type: string }
+        caption: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        user:
+          $ref: '#/components/schemas/PublicAuthor'
+    PublicProfile:
+      allOf:
+        - $ref: '#/components/schemas/PublicAuthor'
+        - type: object
+          properties:
+            bio: { type: string, nullable: true }
+            createdAt: { type: string, format: date-time }
+            stats:
+              type: object
+              properties:
+                organizedCount: { type: integer }
+                attendedCount: { type: integer }
+                upcomingCount: { type: integer }
+                photosCount: { type: integer }
+                commentsCount: { type: integer }
+            recentMeetups:
+              type: array
+              items: { type: object }
+            recentPhotos:
+              type: array
+              items: { type: object }
     Comment:
       type: object
       properties:
@@ -2328,6 +2643,11 @@ components:
         meetupId:
           type: string
           format: uuid
+          nullable: true
+        routeId:
+          type: string
+          format: uuid
+          nullable: true
         userId:
           type: string
           format: uuid
@@ -2337,14 +2657,12 @@ components:
         createdAt:
           type: string
           format: date-time
+        likeCount:
+          type: integer
+        likedByMe:
+          type: boolean
         user:
-          type: object
-          properties:
-            id:
-              type: string
-              format: uuid
-            name:
-              type: string
+          $ref: '#/components/schemas/PublicAuthor'
     CommentPage:
       type: object
       properties:

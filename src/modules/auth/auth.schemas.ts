@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import { isValidUsername, normalizeUsername } from '../../lib/username';
+
+export const usernameSchema = z.string()
+  .transform(normalizeUsername)
+  .refine(isValidUsername, 'El nombre de usuario debe tener 3-20 caracteres: minúsculas, números y guion bajo');
 
 export const registerSchema = z.object({
   name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres').max(100),
@@ -7,6 +12,8 @@ export const registerSchema = z.object({
   // El rol se puede pedir en el registro: PARTICIPANT u ORGANIZER.
   // El rol ADMIN solo lo puede asignar un ADMIN existente.
   role: z.enum(['PARTICIPANT', 'ORGANIZER']).optional(),
+  // Nombre de usuario público (@usuario); si no se pide, se genera.
+  username: usernameSchema.optional(),
 });
 
 export const loginSchema = z.object({

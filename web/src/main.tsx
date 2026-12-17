@@ -5,6 +5,7 @@ import { api, readSession, setExpiredHandler, writeSession, type User } from './
 import { Account, SignIn } from './account';
 import { MeetupDetail, MeetupList } from './meetups';
 import { RouteDetail, RouteList } from './routes';
+import { PublicProfileView } from './social';
 import { AppContext } from './ui';
 import { getLanguage, setLanguage, tr, type Language } from './i18n';
 import { applyTheme, getInitialTheme, saveTheme, type Theme } from './theme';
@@ -34,6 +35,7 @@ function App() {
   }, []);
   const signOut = () => { writeSession(null); setUser(null); location.hash = '#/'; };
   const signIn = (token: string, u: User) => { writeSession({ token, user: u }); setUser(u); location.hash = '#/'; };
+  const updateUser = (u: User) => { const s = readSession(); if (s) writeSession({ token: s.token, user: u }); setUser(u); };
 
   useEffect(() => {
     setExpiredHandler(() => { writeSession(null); setUser(null); location.hash = '#/entrar'; notify(tr("Tu sesión ha caducado. Vuelve a entrar."), false); });
@@ -48,7 +50,8 @@ function App() {
   }, [user, hash]);
 
   const [section = '', id] = hash.replace(/^#\/?/, '').split('/');
-  const view = section === 'rutas' ? (id ? <RouteDetail id={id} /> : <RouteList />)
+  const view = section === 'u' && id ? <PublicProfileView username={decodeURIComponent(id)} />
+    : section === 'rutas' ? (id ? <RouteDetail id={id} /> : <RouteList />)
     : section === 'quedadas' && id ? <MeetupDetail id={id} />
     : section === 'entrar' || section === 'cuenta' ? (user ? <Account /> : <SignIn />)
     : <MeetupList />;
@@ -56,7 +59,7 @@ function App() {
   const link = (key: string, href: string) => ({ href, 'aria-current': current === key ? ('page' as const) : undefined });
 
   return (
-    <AppContext.Provider value={{ user, notify, signIn, signOut }}>
+    <AppContext.Provider value={{ user, notify, signIn, signOut, updateUser }}>
       <header className="top">
         <a className="brand" href="#/"><span className="blaze" aria-hidden="true" />Sendera</a>
         <nav aria-label={tr("Principal")}>

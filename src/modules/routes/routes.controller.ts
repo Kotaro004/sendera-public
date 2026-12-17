@@ -4,6 +4,7 @@ import { badRequest, notFound } from '../../lib/errors';
 import { parsePagination } from '../../lib/pagination';
 import * as routesService from './routes.service';
 import { createPhotoSchema } from './routes.schemas';
+import { verifyUploadedImage } from '../../middlewares/upload';
 
 export async function listRoutesHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -69,6 +70,7 @@ export async function uploadCoverHandler(req: Request, res: Response, next: Next
     if (!req.file) {
       throw badRequest('Falta la imagen en el campo cover');
     }
+    await verifyUploadedImage(req.file);
     const route = await routesService.setRouteCover(
       req.params.id,
       `/uploads/${req.file.filename}`,
@@ -97,6 +99,7 @@ export async function addRoutePhotoHandler(req: Request, res: Response, next: Ne
     if (!req.user) {
       throw notFound('No autenticado');
     }
+    if (req.file) await verifyUploadedImage(req.file);
     const imageUrl = req.file ? `/uploads/${req.file.filename}` : req.body.imageUrl;
     // safeParse en vez de parse: un ZodError sin convertir sería
     // un 500; aquí una foto no válida es un 400.

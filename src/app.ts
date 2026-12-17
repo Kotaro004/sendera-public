@@ -18,6 +18,8 @@ import { proposalsRouter } from './modules/proposals/proposals.routes';
 import { registrationsRouter } from './modules/registrations/registrations.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
 import { meRouter } from './modules/me/me.routes';
+import { usersRouter } from './modules/users/users.routes';
+import { meetupPhotosRouter } from './modules/meetupPhotos/meetupPhotos.routes';
 
 export function createApp() {
   const app = express();
@@ -106,8 +108,13 @@ export function createApp() {
   app.use('/meetups', registrationsRouter);
   // Propuestas de cambio de día/hora (v0.7.0).
   app.use('/meetups', proposalsRouter);
-  // Comentarios en quedadas (Fase 4).
+  // Comentarios en quedadas (Fase 4) y en rutas, mismo router.
   app.use('/meetups', commentsRouter);
+  app.use('/routes', commentsRouter);
+  // Galería de fotos de la quedada subida por los usuarios.
+  app.use('/meetups', meetupPhotosRouter);
+  // Perfil público por @usuario.
+  app.use('/users', usersRouter);
   app.use('/me', meRouter);
   // Notificaciones dentro de la app (Fase 3).
   app.use('/me/notifications', notificationsRouter);

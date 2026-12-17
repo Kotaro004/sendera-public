@@ -1108,7 +1108,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
 
   it('OpenAPI: /openapi.json es válido y cubre los endpoints (Fase 4)', async () => {
     const health = await api.get('/health');
-    expect(health.body.version).toBe('0.8.0');
+    expect(health.body.version).toBe('0.9.1');
 
     const spec = await api.get('/openapi.json');
     expect(spec.status).toBe(200);
@@ -2233,6 +2233,116 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(spec.body.components.schemas.CreateProposalInput).toBeDefined();
     expect(spec.body.components.schemas.VoteProposalInput).toBeDefined();
     expect(spec.body.components.schemas.ProposalStatus).toBeDefined();
+  });
+
+
+  it('social: @usuario al registrarse, perfil público sin email y edición con unicidad', async () => {
+    const boris = await api.post('/auth/register').send({
+      name: 'Boris Mitkov', email: 'boris@test.local', password: 'Test12345!', role: 'ORGANIZER',
+    });
+    expect(boris.status).toBe(201);
+    expect(boris.body.user.username).toBe('boris_mitkov');
+
+    // Username repetido en registro -> 409.
+    const dup = await api.post('/auth/register').send({
+      name: 'Otro Boris', email: 'otro@test.local', password: 'Test12345!', username: 'boris_mitkov',
+    });
+    expect(dup.status).toBe(409);
+
+    // Perfil público: sin email.
+    const profile = await api.get('/users/boris_mitkov');
+    expect(profile.status).toBe(200);
+    expect(profile.body.name).toBe('Boris Mitkov');
+    expect(profile.body.email).toBeUndefined();
+    expect(profile.body.stats.organizedCount).toBe(0);
+
+    // Editar bio y username; el viejo deja de existir.
+    const patch = await api.patch('/me/profile')
+      .set('Authorization', `Bearer ${boris.body.token}`)
+      .send({ username: 'boris_sendera', bio: 'Senderismo y código.' });
+    expect(patch.status).toBe(200);
+    expect(patch.body.username).toBe('boris_sendera');
+    expect((await api.get('/users/boris_mitkov')).status).toBe(404);
+    expect((await api.get('/users/boris_sendera')).body.bio).toBe('Senderismo y código.');
+
+    // Cuenta anterior sin username: el login se lo genera.
+    const legacy = await createUser('Laia Ferrer', 'laia-legacy@test.local');
+    const login = await api.post('/auth/login').send({ email: 'laia-legacy@test.local', password: 'Test12345!' });
+    expect(login.status).toBe(200);
+    expect(login.body.user.username).toBe('laia_ferrer');
+    expect(legacy.user.id).toBe(login.body.user.id);
+  });
+
+  it('social: comentarios en ruta y quedada con me gusta y aviso al organizador', async () => {
+    const org = await createUser('Marta Soler', 'marta-social@test.local', 'ORGANIZER');
+    const guest = await createUser('Pol Vila', 'pol-social@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 5);
+
+    const routeComment = await api.post(`/routes/${route.id}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ text: '¿Hay agua en el camino?' });
+    expect(routeComment.status).toBe(201);
+    expect(routeComment.body.user.username).toBeNull();
+
+    const meetupComment = await api.post(`/meetups/${meetup.id}/comments`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .send({ text: 'Nos vemos en la parada.' });
+    expect(meetupComment.status).toBe(201);
+
+    const like = await api.post(`/meetups/${meetup.id}/comments/${meetupComment.body.id}/like`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(like.body).toEqual({ likeCount: 1, likedByMe: true });
+    const unlike = await api.post(`/meetups/${meetup.id}/comments/${meetupComment.body.id}/like`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(unlike.body).toEqual({ likeCount: 0, likedByMe: false });
+
+    const list = await api.get(`/routes/${route.id}/comments`);
+    expect(list.body.data).toHaveLength(1);
+    expect(list.body.data[0].likeCount).toBe(0);
+
+    // La organizadora recibe avisos de ambos comentarios.
+    const notices = await testPrisma.notification.findMany({ where: { userId: org.user.id, type: 'COMMENT' } });
+    expect(notices).toHaveLength(2);
+  });
+
+  it('social: fotos de quedada con validación de firma y permisos de borrado', async () => {
+    const org = await createUser('Marta Soler', 'marta-fotos@test.local', 'ORGANIZER');
+    const guest = await createUser('Laia Ferrer', 'laia-fotos@test.local');
+    const other = await createUser('Pol Vila', 'pol-fotos@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 5);
+
+    // PNG válido de 1x1.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const up = await api.post(`/meetups/${meetup.id}/photos`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .field('caption', 'Cima al amanecer')
+      .attach('photo', png, { filename: 'cima.png', contentType: 'image/png' });
+    expect(up.status).toBe(201);
+    expect(up.body.caption).toBe('Cima al amanecer');
+    expect(up.body.imageUrl).toMatch(/^\/uploads\//);
+
+    // Archivo falso con mimetype de imagen -> 400 por firma.
+    const fake = await api.post(`/meetups/${meetup.id}/photos`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .attach('photo', Buffer.from('esto no es una imagen'), { filename: 'falsa.png', contentType: 'image/png' });
+    expect(fake.status).toBe(400);
+
+    const gallery = await api.get(`/meetups/${meetup.id}/photos`);
+    expect(gallery.body).toHaveLength(1);
+
+    // Otra persona no puede borrarla; la organizadora sí.
+    const forbidden = await api.delete(`/meetups/${meetup.id}/photos/${up.body.id}`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(forbidden.status).toBe(403);
+    const deleted = await api.delete(`/meetups/${meetup.id}/photos/${up.body.id}`)
+      .set('Authorization', `Bearer ${org.token}`);
+    expect(deleted.status).toBe(200);
+    expect((await api.get(`/meetups/${meetup.id}/photos`)).body).toHaveLength(0);
   });
 
   it('rate limiting en /auth', async () => {
