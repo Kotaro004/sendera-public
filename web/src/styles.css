@@ -236,6 +236,57 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; al
 :root[data-theme="dark"] .badge, :root[data-theme="dark"] .btn.danger.solid, :root[data-theme="dark"] .toast.bad { background: #c81e3a; }
 :root[data-theme="dark"] .spots.few, :root[data-theme="dark"] .spots.full { background: #4a3d06; }
 
+/* Expansión de dominio al cambiar de tema: la captura nueva se revela
+   con un círculo que crece desde el botón (--domain-x/y/r los pone
+   theme.ts) y un anillo de barrera viaja en el frente. A claro, el
+   anillo es amarillo de marca; a oscuro, rojo GR. Sin View
+   Transitions, .domain-disc es el disco de respaldo. Con movimiento
+   reducido no hay expansión (theme.ts ni la lanza, y la regla global
+   de reduced-motion anula estas animaciones). */
+::view-transition-old(root) { animation: none; }
+/* La captura nueva la anima theme.ts con WAAPI y las coordenadas
+   exactas del botón (clip-path circular); aquí solo se anula la
+   animación por defecto para que no compita. */
+::view-transition-new(root) { animation: none; }
+/* El anillo lleva su propio nombre de view transition para viajar
+   sobre la captura raíz; en el DOM va a tamaño completo y es su
+   captura la que escala con el frente circular (WAAPI en theme.ts,
+   con transform-origin en el botón). */
+.domain-ring-vt { view-transition-name: domain-ring; animation: none; transform: scale(1); }
+::view-transition-old(domain-ring) { animation: none; opacity: 0; }
+::view-transition-group(root), ::view-transition-group(domain-ring) { animation: none; }
+::view-transition-new(domain-ring) { animation: none; transform-origin: 50% 50%; }
+.domain-ring { position: fixed; z-index: 999; pointer-events: none; border-radius: 50%;
+  border: 3px solid var(--yellow);
+  box-shadow: 0 0 24px 4px rgba(255, 210, 31, .65), inset 0 0 24px 4px rgba(255, 210, 31, .35);
+  transform: scale(0); transform-origin: center; opacity: 1;
+  /* Misma curva que theme.ts (domainProgress), muestreada: nace
+     suave, acelera hasta el primer tercio y frena en cola larga.
+     El border-width compensa la escala para un grosor visible
+     constante. Solo lo usa el disco de respaldo sin View
+     Transitions; con ellas anima WAAPI. */
+  animation: domain-ring 800ms linear both; }
+.domain-ring[data-to="dark"] { border-color: #ff4d6a;
+  box-shadow: 0 0 24px 4px rgba(255, 77, 106, .6), inset 0 0 24px 4px rgba(255, 77, 106, .32); }
+@keyframes domain-ring {
+  0% { transform: scale(0.0001); border-width: 48.0px; opacity: 1; }
+  5% { transform: scale(0.0486); border-width: 48.0px; opacity: 1; }
+  10% { transform: scale(0.1108); border-width: 27.1px; opacity: 1; }
+  15% { transform: scale(0.1895); border-width: 15.8px; opacity: 1; }
+  20% { transform: scale(0.2861); border-width: 10.5px; opacity: 1; }
+  30% { transform: scale(0.5100); border-width: 5.9px; opacity: 1; }
+  40% { transform: scale(0.6982); border-width: 4.3px; opacity: 1; }
+  50% { transform: scale(0.8225); border-width: 3.6px; opacity: 1; }
+  60% { transform: scale(0.9013); border-width: 3.3px; opacity: 1; }
+  70% { transform: scale(0.9508); border-width: 3.2px; opacity: 1; }
+  80% { transform: scale(0.9803); border-width: 3.1px; opacity: 0.99; }
+  90% { transform: scale(0.9955); border-width: 3.0px; opacity: 0.70; }
+  100% { transform: scale(1); border-width: 3.0px; opacity: 0; }
+}
+.domain-disc { background: #fff; }
+.domain-disc[data-to="dark"] { background: #141a21; }
+.domain-disc-fade { transition: opacity 220ms ease-out; opacity: 0 !important; }
+
 /* Panel de métricas y galería de fotos (v0.8.0). */
 .metrics { margin: 0; display: grid; gap: .5rem; }
 .metric { display: grid; grid-template-columns: 9.5rem 1fr; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }

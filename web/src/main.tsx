@@ -8,7 +8,7 @@ import { RouteDetail, RouteList } from './routes';
 import { PublicProfileView } from './social';
 import { AppContext } from './ui';
 import { getLanguage, setLanguage, tr, type Language } from './i18n';
-import { applyTheme, getInitialTheme, saveTheme, type Theme } from './theme';
+import { applyTheme, expandDomainTheme, getInitialTheme, saveTheme, type Theme } from './theme';
 
 function App() {
   const [user, setUser] = useState<User | null>(() => readSession()?.user ?? null);
@@ -20,9 +20,16 @@ function App() {
   // Modo oscuro (v0.7.0): se aplica al arrancar (también lo pone el
   // script en línea de index.html, antes del primer pintado).
   const [theme, setThemeState] = useState<Theme>(() => { const t = getInitialTheme(); applyTheme(t); return t; });
-  const toggleTheme = () => {
+  const toggleTheme = (e: { currentTarget: HTMLButtonElement }) => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
-    applyTheme(next); saveTheme(next); setThemeState(next);
+    // Expansión de dominio: el tema nuevo crece en círculo desde el
+    // centro del botón (theme.ts espera un instante tras el commit
+    // para que la captura ya lleve icono y aria-label nuevos).
+    const rect = e.currentTarget.getBoundingClientRect();
+    expandDomainTheme(next, rect.left + rect.width / 2, rect.top + rect.height / 2, () => {
+      applyTheme(next); saveTheme(next);
+      setThemeState(next);
+    });
   };
   useEffect(() => { document.documentElement.lang = language; }, [language]);
   const timer = useRef<number>(undefined);
