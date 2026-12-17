@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { notFound } from '../../lib/errors';
-import { parsePagination } from '../../lib/pagination';
+import { adminUsersQuerySchema, parseQuery, toPagination } from '../../lib/pagination';
 import * as adminService from './admin.service';
 
 function requireUser(req: Request) {
@@ -20,10 +20,9 @@ export async function statsHandler(_req: Request, res: Response, next: NextFunct
 
 export async function listUsersHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const users = await adminService.listUsers(
-      { role: typeof req.query.role === 'string' ? req.query.role : undefined },
-      parsePagination(req.query as Record<string, unknown>),
-    );
+    const { page, limit, role } =
+      parseQuery(adminUsersQuerySchema, req.query as Record<string, unknown>);
+    const users = await adminService.listUsers({ role }, toPagination({ page, limit }));
     res.json(users);
   } catch (err) {
     next(err);

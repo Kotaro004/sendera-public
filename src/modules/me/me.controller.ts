@@ -3,7 +3,9 @@ import { prisma } from '../../lib/prisma';
 import { conflict, notFound } from '../../lib/errors';
 import { deleteUploadedFile, verifyUploadedImage } from '../../middlewares/upload';
 import type { UpdateProfileInput } from './me.schemas';
-import { parsePagination } from '../../lib/pagination';
+import {
+  myRegistrationsQuerySchema, parsePagination, parseQuery, toPagination,
+} from '../../lib/pagination';
 import * as favoritesService from '../favorites/favorites.service';
 import * as meetupsService from '../meetups/meetups.service';
 import { listMyRegistrations } from '../registrations/registrations.service';
@@ -51,14 +53,12 @@ export async function myMeetupsHandler(req: Request, res: Response, next: NextFu
 export async function myRegistrationsHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const user = requireUser(req);
+    const { page, limit, ...filters } =
+      parseQuery(myRegistrationsQuerySchema, req.query as Record<string, unknown>);
     const registrations = await listMyRegistrations(
       user.id,
-      {
-        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-        status: typeof req.query.status === 'string' ? req.query.status : undefined,
-      },
-      parsePagination(req.query as Record<string, unknown>),
+      filters,
+      toPagination({ page, limit }),
     );
     res.json(registrations);
   } catch (err) {

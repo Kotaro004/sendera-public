@@ -6,6 +6,7 @@ vi.mock('../src/lib/prisma', () => ({
   prisma: {
     user: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     meetup: { findUnique: vi.fn() },
+    registration: { findUnique: vi.fn() },
     route: { findUnique: vi.fn() },
     comment: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), delete: vi.fn() },
     commentLike: { findUnique: vi.fn(), create: vi.fn(), delete: vi.fn(), count: vi.fn() },
@@ -137,8 +138,9 @@ describe('fotos de quedada — límites y permisos', () => {
 
   it('respeta el máximo por persona', async () => {
     mock(prisma.meetup.findUnique).mockResolvedValue(meetup);
+    mock(prisma.registration.findUnique).mockResolvedValue({ status: 'CONFIRMADA' });
     mock(prisma.meetupPhoto.count).mockResolvedValueOnce(12).mockResolvedValueOnce(10);
-    await expect(addMeetupPhoto('m1', 'u1', '/uploads/x.jpg'))
+    await expect(addMeetupPhoto('m1', { id: 'u1', role: 'PARTICIPANT' }, '/uploads/x.jpg'))
       .rejects.toMatchObject({ status: 400 });
   });
 

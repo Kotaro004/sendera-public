@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middlewares/auth';
+import { optionalAuth, requireAuth, requireRole } from '../../middlewares/auth';
 import { validateBody } from '../../middlewares/validate';
 import { createMeetupSchema, updateMeetupSchema } from './meetups.schemas';
 import {
@@ -13,7 +13,10 @@ import {
 export const meetupsRouter = Router();
 
 meetupsRouter.get('/', listMeetupsHandler);
-meetupsRouter.get('/:id', getMeetupHandler);
+// Detalle público con autenticación opcional: anónimo solo ve
+// confirmados y conteos; organizador/admin (o la propia persona
+// para su inscripción) ve también espera/canceladas.
+meetupsRouter.get('/:id', optionalAuth, getMeetupHandler);
 
 meetupsRouter.post(
   '/',

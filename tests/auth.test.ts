@@ -17,15 +17,16 @@ describe('auth — contraseñas', () => {
 
 describe('auth — JWT', () => {
   it('firma un token y lo verifica con el usuario y el rol', () => {
-    const token = signToken({ sub: 'user-1', email: 'boris@example.com', role: 'ORGANIZER' });
+    const token = signToken({ sub: 'user-1', email: 'boris@example.com', role: 'ORGANIZER', tokenVersion: 3 });
     const payload = verifyToken(token);
     expect(payload.sub).toBe('user-1');
     expect(payload.email).toBe('boris@example.com');
     expect(payload.role).toBe('ORGANIZER');
+    expect(payload.tokenVersion).toBe(3);
   });
 
   it('rechaza un token manipulado', () => {
-    const token = signToken({ sub: 'user-1', email: 'boris@example.com', role: 'PARTICIPANT' });
+    const token = signToken({ sub: 'user-1', email: 'boris@example.com', role: 'PARTICIPANT', tokenVersion: 0 });
     expect(() => verifyToken(token + 'x')).toThrow();
   });
 });

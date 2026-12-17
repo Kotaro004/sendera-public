@@ -29,25 +29,23 @@
  * por defecto en el código: si falta, el seed no se ejecuta.
  * - En local, ponla en `.env` (ver `.env.example`).
  * - En producción (Render), `render.yaml` la genera con `generateValue`
- *   y se puede consultar en el panel de Render → Environment.
+ *   y se puede consultar en el panel de Render -> Environment.
  * - Si `NODE_ENV=production` y no está definida, se genera una
  *   contraseña aleatoria que nadie conoce: las cuentas demo existen
  *   pero no se puede entrar con ellas hasta definir `SEED_PASSWORD`.
+ * Las cuentas demo anteriores a este arreglo (creadas con la antigua
+ * contraseña pública) se neutralizan al arrancar el servidor; ver
+ * src/lib/demoAccounts.ts.
  */
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { Role } from '@prisma/client';
 import { prisma } from './prisma';
+import { DEMO_ACCOUNT_EMAILS } from './demoAccounts';
 import { ROUTE_GUIDES } from './routeGuides';
 import { ROUTE_METRICS } from './routeMetrics';
 
-export const SEED_EMAILS = [
-  'marta@sendera.test',
-  'jordi@sendera.test',
-  'laia@sendera.test',
-  'pol@sendera.test',
-  'admin@sendera.test',
-];
+export const SEED_EMAILS = [...DEMO_ACCOUNT_EMAILS];
 
 export const SEED_ROUTE_TITLES = [
   'Collserola: Tibidabo - Vallvidrera',
@@ -94,6 +92,10 @@ export async function seedDatabase(): Promise<void> {
   await prisma.user.deleteMany({ where: { email: { in: SEED_EMAILS } } });
 
   const passwordHash = await bcrypt.hash(getSeedPassword(), 10);
+  // Marca de neutralización puesta al crear: la contraseña ya no es
+  // pública (sale de SEED_PASSWORD o es aleatoria), así que el
+  // arranque no debe neutralizar estas cuentas (demoAccounts.ts).
+  const seededAt = new Date();
 
   const marta = await prisma.user.create({
     data: {
@@ -102,20 +104,21 @@ export async function seedDatabase(): Promise<void> {
       bio: 'Organizo salidas por Collserola y Montserrat casi cada semana.',
       email: 'marta@sendera.test',
       passwordHash,
+      demoNeutralizedAt: seededAt,
       role: Role.ORGANIZER,
     },
   });
   const jordi = await prisma.user.create({
-    data: { name: 'Jordi Puig', username: 'jordi_puig', email: 'jordi@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Jordi Puig', username: 'jordi_puig', email: 'jordi@sendera.test', passwordHash, demoNeutralizedAt: seededAt, role: Role.PARTICIPANT },
   });
   const laia = await prisma.user.create({
-    data: { name: 'Laia Ferrer', username: 'laia_ferrer', bio: 'Fan del Garraf y de las rutas con mar.', email: 'laia@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Laia Ferrer', username: 'laia_ferrer', bio: 'Fan del Garraf y de las rutas con mar.', email: 'laia@sendera.test', passwordHash, demoNeutralizedAt: seededAt, role: Role.PARTICIPANT },
   });
   const pol = await prisma.user.create({
-    data: { name: 'Pol Vila', username: 'pol_vila', email: 'pol@sendera.test', passwordHash, role: Role.PARTICIPANT },
+    data: { name: 'Pol Vila', username: 'pol_vila', email: 'pol@sendera.test', passwordHash, demoNeutralizedAt: seededAt, role: Role.PARTICIPANT },
   });
   const admin = await prisma.user.create({
-    data: { name: 'Admin Sendera', username: 'admin_sendera', email: 'admin@sendera.test', passwordHash, role: Role.ADMIN },
+    data: { name: 'Admin Sendera', username: 'admin_sendera', email: 'admin@sendera.test', passwordHash, demoNeutralizedAt: seededAt, role: Role.ADMIN },
   });
 
   const collserola = await prisma.route.create({

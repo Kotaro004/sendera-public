@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidPhotoUrl } from '../../lib/photoUrl';
 
 // Estado del sendero (v0.8.0): si el sendero existe y se puede hacer.
 export const trailStatusSchema = z.enum(['ABIERTO', 'PRECAUCION', 'CERRADO']);
@@ -48,23 +49,15 @@ export const updateRouteSchema = createRouteSchema.partial();
 export type UpdateRouteInput = z.infer<typeof updateRouteSchema>;
 
 // Foto de las vistas de una ruta (v0.8.0): POST /routes/:id/photos.
-// imageUrl es una URL externa https (p. ej. Wikimedia Commons) o
-// la ruta de un archivo subido (/uploads/...); el archivo llega
+// imageUrl es una URL https de Wikimedia Commons o la ruta segura
+// de un archivo subido (/uploads/<nombre-seguro>); el archivo llega
 // por multipart y el controlador rellena imageUrl antes de validar.
-// z.url() rechaza rutas relativas, así que la validación es manual.
-function isValidPhotoUrl(u: string): boolean {
-  if (u.startsWith('/uploads/')) return true;
-  if (!u.startsWith('https://')) return false;
-  try {
-    new URL(u);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+// Validación estricta compartida en src/lib/photoUrl.ts: rechaza
+// traversal (..), backslash, URL-encoding en /uploads/, rutas
+// absolutas y cualquier host que no sea Wikimedia (la CSP tampoco
+// cargaría otra cosa).
 export const createPhotoSchema = z.object({
-  imageUrl: z.string().refine(isValidPhotoUrl, 'La foto debe ser una URL https:// o una subida (/uploads/...)'),
+  imageUrl: z.string().refine(isValidPhotoUrl, 'La foto debe ser una URL https de Wikimedia Commons o una subida (/uploads/<nombre>)'),
   caption: z.string().max(500).optional(),
   captionCa: z.string().max(500).optional(),
 });

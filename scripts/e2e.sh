@@ -7,7 +7,7 @@ set -u
 BASE="${1:-http://localhost:3000}"
 # Contraseña que el E2E pone a los usuarios que registra (BD de pruebas,
 # desechable). No es la contraseña del seed: esa sale de SEED_PASSWORD.
-E2E_PASSWORD='e2e-test-password-123'
+E2E_PASSWORD="${E2E_PASSWORD:-e2e-test-password-123}"
 PASS=0
 FAIL=0
 

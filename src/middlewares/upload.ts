@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { AppError } from '../lib/errors';
+import { stripImageMetadata } from '../lib/imageMetadata';
+import { resolveUploadPath } from '../lib/photoUrl';
 
 const UPLOADS_DIR = path.join(__dirname, '..', '..', 'public', 'uploads');
 
@@ -79,24 +81,43 @@ export function detectImageType(head: Buffer): 'jpeg' | 'png' | 'webp' | null {
   return null;
 }
 
+/**
+ * Tras la firma, se limpia el archivo en sitio (ITV bloque 2): se
+ * reescribe sin metadatos EXIF/GPS/XMP/texto (lib/imageMetadata.ts)
+ * antes de que ninguna respuesta lo referencie. También se exige
+ * que el tipo real coincida con el mimetype declarado (la extensión
+ * guardada sale de él): un PNG disfrazado de JPEG se rechaza. Si la
+ * estructura no se puede limpiar con seguridad, se borra y 400.
+ * Lo usan todas las subidas: quedada, avatar, portada y ruta.
+ */
 export async function verifyUploadedImage(file: Express.Multer.File): Promise<void> {
-  const handle = await fs.promises.open(file.path, 'r');
   try {
-    const head = Buffer.alloc(16);
-    const { bytesRead } = await handle.read(head, 0, 16, 0);
-    if (!detectImageType(head.subarray(0, bytesRead))) {
-      await handle.close();
-      await fs.promises.unlink(file.path).catch(() => undefined);
+    const raw = await fs.promises.readFile(file.path);
+    const type = detectImageType(raw);
+    const declared = file.mimetype === 'image/jpeg' ? 'jpeg'
+      : file.mimetype === 'image/png' ? 'png'
+        : file.mimetype === 'image/webp' ? 'webp' : null;
+    if (!type || type !== declared) {
       throw new AppError(400, 'INVALID_FILE', 'El archivo no es una imagen jpeg, png o webp válida');
     }
-  } finally {
-    await handle.close().catch(() => undefined);
+    const clean = stripImageMetadata(raw, type);
+    if (!clean.equals(raw)) {
+      await fs.promises.writeFile(file.path, clean);
+    }
+  } catch (err) {
+    await fs.promises.unlink(file.path).catch(() => undefined);
+    throw err;
   }
 }
 
-/** Borra un archivo subido (/uploads/<nombre>) sin salir de uploads. */
+/**
+ * Borra un archivo subido (/uploads/<nombre-seguro>) sin salir de
+ * public/uploads/. Un valor con traversal, encoding o cualquier
+ * forma no segura (p. ej. guardado en la BD antes de la validación
+ * estricta) no borra nada: resolveUploadPath devuelve null.
+ */
 export async function deleteUploadedFile(imageUrl: string | null | undefined): Promise<void> {
-  if (!imageUrl?.startsWith('/uploads/')) return;
-  const name = path.basename(imageUrl);
-  await fs.promises.unlink(path.join(UPLOADS_DIR, name)).catch(() => undefined);
+  const file = resolveUploadPath(imageUrl, UPLOADS_DIR);
+  if (!file) return;
+  await fs.promises.unlink(file).catch(() => undefined);
 }

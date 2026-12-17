@@ -21,8 +21,43 @@ import { meRouter } from './modules/me/me.routes';
 import { usersRouter } from './modules/users/users.routes';
 import { meetupPhotosRouter } from './modules/meetupPhotos/meetupPhotos.routes';
 
+/**
+ * CORS cerrado (ITV de seguridad): solo mismo origen. Se permite
+ * si no hay cabecera Origin (curl, apps nativas, mismo origen sin
+ * CORS), si el Origin coincide con el Host de la petición, o —solo
+ * fuera de producción— si el Origin es localhost/127.0.0.1 (dev).
+ * Cualquier otro origen no recibe cabeceras CORS y el navegador
+ * bloquea la lectura.
+ */
+export function isAllowedOrigin(
+  origin: string | undefined,
+  host: string | undefined,
+  nodeEnv: string,
+): boolean {
+  if (!origin) return true;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (host && url.host === host) return true;
+  if (nodeEnv !== 'production') {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  }
+  return false;
+}
+
 export function createApp() {
   const app = express();
+
+  // Tras el proxy de Render (producción) req.ip debe ser la IP real
+  // del cliente para el rate limiting: 1 salto de confianza. En
+  // local no se confía en X-Forwarded-For (spoofing).
+  if (config.trustProxy) {
+    app.set('trust proxy', 1);
+  }
 
   // CSP: la de helmet por defecto, ampliada solo para que el mapa
   // (Leaflet, Fase 5) pueda cargar las teselas de Esri.
@@ -54,7 +89,11 @@ export function createApp() {
       },
     },
   }));
-  app.use(cors());
+  app.use((req, res, next) => {
+    cors({
+      origin: isAllowedOrigin(req.headers.origin, req.headers.host, config.nodeEnv),
+    })(req, res, next);
+  });
   app.use(express.json({ limit: '1mb' }));
 
   // Salud: para comprobar que el servidor responde sin BD.

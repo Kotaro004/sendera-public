@@ -55,7 +55,10 @@ export async function cancelHandler(req: Request, res: Response, next: NextFunct
     if (!req.user) {
       throw notFound('No autenticado');
     }
-    const registration = await registrationsService.cancelRegistration(req.params.meetupId, req.user.id);
+    const { promotedNotifications, ...registration } =
+      await registrationsService.cancelRegistration(req.params.meetupId, req.user.id);
+    // La respuesta lleva `promoted` sin email ni nombre (ITV
+    // bloque 2); los emails quedan solo para avisar a cada uno.
     res.json(registration);
     // Webhooks opcionales: cancelación y cada promoción de lista de espera.
     void emitWebhook({
@@ -73,7 +76,7 @@ export async function cancelHandler(req: Request, res: Response, next: NextFunct
       });
     }
     // Email opcional de promoción (Fase 4): no bloquea la respuesta.
-    void notifyPromotedByEmail(req.params.meetupId, registration.promoted);
+    void notifyPromotedByEmail(req.params.meetupId, promotedNotifications);
   } catch (err) {
     next(err);
   }

@@ -5,6 +5,7 @@ import { seedDatabase } from './lib/seed';
 import { ensureExtraRoutes } from './lib/extraRoutes';
 import { ensureRouteCovers } from './lib/routeCovers';
 import { ensureUsernames } from './lib/username';
+import { neutralizeDemoAccounts } from './lib/demoAccounts';
 
 async function main() {
   const app = createApp();
@@ -17,6 +18,23 @@ async function main() {
   } catch (err) {
     console.error('No se pudo conectar a PostgreSQL. ¿Está levantada? `npm run db:up`');
     console.error(err);
+    process.exit(1);
+  }
+
+  // Neutralización de cuentas demo (ITV de seguridad): SIEMPRE al
+  // arrancar, no solo con SEED_ON_BOOT. Las cuentas @sendera.test
+  // anteriores al arreglo (demoNeutralizedAt null) reciben una
+  // contraseña aleatoria desconocida y tokenVersion+1, sin borrar
+  // su contenido. Idempotente. Si falla, el servidor NO arranca:
+  // dejar viva una contraseña pública conocida es peor que caer
+  // (start:prod aplica las migraciones antes de arrancar).
+  try {
+    const neutralized = await neutralizeDemoAccounts();
+    if (neutralized) {
+      console.log(`Cuentas demo neutralizadas: ${neutralized} (contraseña aleatoria, sesiones invalidadas).`);
+    }
+  } catch (err) {
+    console.error('No se pudieron neutralizar las cuentas demo; el servidor no arranca:', err);
     process.exit(1);
   }
 

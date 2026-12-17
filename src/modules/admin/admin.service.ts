@@ -78,7 +78,14 @@ export async function changeUserRole(
   }
   return prisma.user.update({
     where: { id: userId },
-    data: { role: input.role },
+    // ITV de seguridad: si el rol cambia, tokenVersion sube y los
+    // JWT emitidos con el rol anterior dejan de valer al instante
+    // (el middleware compara tokenVersion con la BD). Si el rol es
+    // el mismo, no se toca la sesión.
+    data: {
+      role: input.role,
+      ...(user.role !== input.role ? { tokenVersion: { increment: 1 } } : {}),
+    },
     select: USER_SELECT,
   });
 }

@@ -17,7 +17,8 @@
 # Códigos: VALIDATION_ERROR (400), CANCELLATION_CLOSED (400),
 # INVALID_FILE (400), FILE_TOO_LARGE (400), UPLOAD_ERROR (400),
 # UNAUTHORIZED (401), FORBIDDEN (403), NOT_FOUND (404),
-# CONFLICT / EMAIL_TAKEN / ALREADY_REGISTERED / PROPOSAL_ALREADY_OPEN (409),
+# CONFLICT / REGISTRATION_FAILED / USERNAME_TAKEN / ALREADY_REGISTERED /
+# PROPOSAL_ALREADY_OPEN (409), INVALID_JSON (400),
 # RATE_LIMITED (429), INTERNAL_ERROR (500).
 openapi: 3.0.3
 info:
@@ -118,15 +119,19 @@ paths:
         '400':
           $ref: '#/components/responses/ValidationError'
         '409':
-          description: Ya existe un usuario con ese email.
+          description: |
+            No se pudo crear la cuenta. El mensaje es genérico a
+            propósito: no revela si el email ya tiene cuenta
+            (enumeración de correos). El @usuario ocupado sí se
+            nombra (USERNAME_TAKEN), porque es público.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error:
-                  code: EMAIL_TAKEN
-                  message: Ya existe un usuario con ese email
+                  code: REGISTRATION_FAILED
+                  message: No se pudo crear la cuenta con esos datos. Si ya tienes cuenta, inicia sesión.
         '429':
           $ref: '#/components/responses/RateLimited'
   /auth/login:
@@ -176,7 +181,7 @@ paths:
                   description: Nueva contraseña (mínimo 8 caracteres).
       responses:
         '200':
-          description: Contraseña cambiada. El token actual sigue siendo válido hasta que caduque.
+          description: 'Contraseña cambiada. Todos los tokens anteriores quedan invalidados (tokenVersion+1); la respuesta trae un token nuevo para seguir con la sesión.'
           content:
             application/json:
               schema:
@@ -184,6 +189,9 @@ paths:
                 properties:
                   user:
                     $ref: '#/components/schemas/PublicUser'
+                  token:
+                    type: string
+                    description: Token nuevo (el anterior ya no vale).
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -352,7 +360,8 @@ paths:
       description: |
         Solo el creador de la ruta o un ADMIN. Dos formas: archivo en
         multipart/form-data (campo `photo`, jpeg, png o webp, máximo
-        5 MB; se guarda en /uploads/...) o URL externa https en JSON
+        5 MB; se guarda en /uploads/...) o URL https de Wikimedia
+        Commons (upload/thumb.wikimedia.org) en JSON
         ({ imageUrl, caption, captionCa }). Máximo 5 fotos por ruta.
         En el plan Free de Render el disco es efímero: las fotos
         subidas se pierden al redeplegar o reiniciar el servicio.
@@ -387,7 +396,7 @@ paths:
                 imageUrl:
                   type: string
                   format: uri
-                  description: URL externa https de la foto (por ejemplo Wikimedia Commons).
+                  description: 'URL https de Wikimedia Commons (upload.wikimedia.org o thumb.wikimedia.org) o subida segura /uploads/<nombre>. Se rechaza cualquier otra forma (traversal, otros hosts, http).'
                 caption:
                   type: string
                   maxLength: 500
@@ -635,9 +644,13 @@ paths:
       tags: [Quedadas]
       summary: Detalle de una quedada
       description: |
-        Incluye la ruta, el organizador, las inscripciones (con
-        `attendanceConfirmed`) y la lista pública de asistentes
-        (`attendees`: solo nombre y si confirmó asistencia, sin emails).
+        Incluye la ruta, el organizador, la lista pública de
+        asistentes (`attendees`: solo CONFIRMADA, nombre/username/
+        avatar, sin emails) y conteos (`registrationCounts`).
+        `registrations` en la vista pública solo lleva las
+        confirmadas (y la propia si estás autenticado); la lista
+        de espera y las canceladas solo las ve el organizador de
+        la quedada o un ADMIN (token opcional).
       parameters:
         - $ref: '#/components/parameters/IdParam'
       responses:
@@ -656,7 +669,8 @@ paths:
         Solo el organizador creador o un ADMIN. No se puede editar
         una quedada CANCELADA. Al ampliar las plazas, se promociona
         automáticamente la lista de espera; la respuesta incluye
-        `promoted` con los promocionados.
+        `promoted` con los promocionados (id, userId y estado;
+        nunca su email ni su nombre).
       security:
         - bearerAuth: []
       parameters:
@@ -927,7 +941,9 @@ paths:
       description: |
         Si se libera una plaza, la primera persona de la lista de
         espera promociona automáticamente a CONFIRMADA en la misma
-        operación; la respuesta incluye `promoted`. No se puede
+        operación; la respuesta incluye `promoted` (id, userId y
+        estado; nunca el email ni el nombre de quien promociona).
+        No se puede
         cancelar cuando faltan menos de `cancelCutoffHours` horas
         para que empiece la quedada (400 CANCELLATION_CLOSED).
       security:
@@ -963,9 +979,6 @@ paths:
                             status:
                               type: string
                               example: CONFIRMADA
-                            email:
-                              type: string
-                              format: email
         '400':
           description: Plazo de cancelación cerrado.
           content:
@@ -1214,7 +1227,12 @@ paths:
     post:
       tags: [Quedadas]
       summary: Subir una foto a la quedada (jpeg/png/webp real, máx. 5 MB, 10 por persona)
-      description: Disco local en /uploads; en Render free es efímero y se pierde al redesplegar.
+      description: |
+        Solo quien tiene plaza CONFIRMADA en la quedada, su
+        organizador o un ADMIN (403 en caso contrario). Al subir
+        se eliminan los metadatos EXIF/GPS/XMP de la imagen.
+        Disco local en /uploads; en Render free es efímero y se
+        pierde al redesplegar.
       security:
         - bearerAuth: []
       parameters:
@@ -1244,6 +1262,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Sin plaza confirmada en la quedada (ni organizador/admin).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           $ref: '#/components/responses/NotFound'
   /meetups/{id}/photos/{photoId}:
@@ -1770,7 +1794,7 @@ components:
           format: uuid
         imageUrl:
           type: string
-          description: URL externa https o ruta de archivo subido (/uploads/...).
+          description: URL https de Wikimedia Commons o ruta segura de archivo subido (/uploads/<nombre>).
         caption:
           type: string
           nullable: true
@@ -2267,10 +2291,13 @@ components:
               description: Lista pública de asistentes (solo CONFIRMADA, sin emails).
               items:
                 $ref: '#/components/schemas/Attendee'
-            _count:
+            registrationCounts:
               type: object
+              description: Conteos públicos (sin identidades de espera/canceladas).
               properties:
-                registrations:
+                confirmed:
+                  type: integer
+                waitlist:
                   type: integer
     MeetupRegistration:
       type: object

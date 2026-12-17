@@ -1,6 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { prisma } from '../../lib/prisma';
+import { isValidPhotoUrl } from '../../lib/photoUrl';
+import { deleteUploadedFile } from '../../middlewares/upload';
 import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
@@ -92,6 +92,9 @@ export async function setRouteCover(
   coverImageUrl: string,
   user: { id: string; role: string },
 ) {
+  if (!isValidPhotoUrl(coverImageUrl)) {
+    throw badRequest('La foto debe ser una URL https de Wikimedia Commons o una subida (/uploads/<nombre>)');
+  }
   const route = await prisma.route.findUnique({ where: { id: routeId } });
   if (!route) {
     throw notFound('Ruta no encontrada');
@@ -109,9 +112,8 @@ export async function setRouteCover(
   // Si la ruta ya tenía portada, se borra el archivo anterior para
   // no acumular fotos huérfanas en disco. Solo se borran archivos
   // bajo /uploads/ (nunca rutas arbitrarias).
-  if (route.coverImageUrl && route.coverImageUrl !== coverImageUrl && route.coverImageUrl.startsWith('/uploads/')) {
-    const oldFile = path.join(process.cwd(), 'public', 'uploads', route.coverImageUrl.replace('/uploads/', ''));
-    await fs.promises.unlink(oldFile).catch(() => undefined);
+  if (route.coverImageUrl && route.coverImageUrl !== coverImageUrl) {
+    await deleteUploadedFile(route.coverImageUrl);
   }
   return updated;
 }
@@ -145,14 +147,18 @@ export async function getRouteById(id: string) {
 /**
  * Fotos de las vistas de una ruta (v0.8.0). Añadir y borrar solo el
  * organizador creador de la ruta o un ADMIN. Máximo 5 fotos por ruta.
- * imageUrl puede ser una URL externa https o un archivo subido
- * (/uploads/...); el controlador valida el esquema.
+ * imageUrl puede ser una URL https de Wikimedia Commons o un
+ * archivo subido (/uploads/<nombre-seguro>); el controlador valida
+ * el esquema y aquí se revalida (defensa en profundidad).
  */
 export async function addRoutePhoto(
   routeId: string,
   input: CreatePhotoInput,
   user: { id: string; role: string },
 ) {
+  if (!isValidPhotoUrl(input.imageUrl)) {
+    throw badRequest('La foto debe ser una URL https de Wikimedia Commons o una subida (/uploads/<nombre>)');
+  }
   const route = await prisma.route.findUnique({ where: { id: routeId } });
   if (!route) {
     throw notFound('Ruta no encontrada');
@@ -187,9 +193,7 @@ export async function deleteRoutePhoto(
   }
   await prisma.routePhoto.delete({ where: { id: photoId } });
   // Si era un archivo subido, se borra también de disco para no
-  // acumular fotos huérfanas. Solo se borran archivos bajo /uploads/.
-  if (photo.imageUrl.startsWith('/uploads/')) {
-    const file = path.join(process.cwd(), 'public', 'uploads', photo.imageUrl.replace('/uploads/', ''));
-    await fs.promises.unlink(file).catch(() => undefined);
-  }
+  // acumular fotos huérfanas. deleteUploadedFile solo borra dentro
+  // de public/uploads/ y rechaza valores con traversal ya guardados.
+  await deleteUploadedFile(photo.imageUrl);
 }

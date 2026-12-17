@@ -1,23 +1,15 @@
 import type { NextFunction, Request, Response } from 'express';
 import { notFound } from '../../lib/errors';
 import { sendPromotionEmail } from '../../lib/mail';
-import { parsePagination } from '../../lib/pagination';
+import { meetupSearchQuerySchema, parseQuery, toPagination } from '../../lib/pagination';
 import { emitWebhook } from '../../lib/webhooks';
 import * as meetupsService from './meetups.service';
 
 export async function listMeetupsHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const meetups = await meetupsService.listMeetups(
-      {
-        zone: typeof req.query.zone === 'string' ? req.query.zone : undefined,
-        difficulty: typeof req.query.difficulty === 'string' ? req.query.difficulty : undefined,
-        dateFrom: typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined,
-        dateTo: typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined,
-        status: typeof req.query.status === 'string' ? req.query.status : undefined,
-        q: typeof req.query.q === 'string' && req.query.q.trim() !== '' ? req.query.q.trim() : undefined,
-      },
-      parsePagination(req.query as Record<string, unknown>),
-    );
+    const { page, limit, ...filters } =
+      parseQuery(meetupSearchQuerySchema, req.query as Record<string, unknown>);
+    const meetups = await meetupsService.listMeetups(filters, toPagination({ page, limit }));
     res.json(meetups);
   } catch (err) {
     next(err);
@@ -38,7 +30,7 @@ export async function createMeetupHandler(req: Request, res: Response, next: Nex
 
 export async function getMeetupHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const meetup = await meetupsService.getMeetupById(req.params.id);
+    const meetup = await meetupsService.getMeetupById(req.params.id, req.user ?? null);
     if (!meetup) {
       throw notFound('Quedada no encontrada');
     }
@@ -53,12 +45,14 @@ export async function updateMeetupHandler(req: Request, res: Response, next: Nex
     if (!req.user) {
       throw notFound('No autenticado');
     }
-    const meetup = await meetupsService.updateMeetup(req.params.id, req.body, req.user);
+    const { promotedNotifications: promoted, ...meetup } =
+      await meetupsService.updateMeetup(req.params.id, req.body, req.user);
+    // La respuesta lleva `promoted` sin email ni nombre (ITV
+    // bloque 2); los emails quedan solo para avisar a cada uno.
     res.json(meetup);
     // Si al ampliar plazas se promocionó a alguien, se le notifica
     // por webhook y por email (Fase 4), igual que al cancelar.
     // No bloquea la respuesta.
-    const promoted = (meetup as { promoted?: { userId: string; email?: string }[] }).promoted ?? [];
     for (const p of promoted) {
       void emitWebhook({
         type: 'registration.promoted',

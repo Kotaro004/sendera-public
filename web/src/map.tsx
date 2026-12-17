@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { tr } from './i18n';
+import { escapeHtml } from './escapeHtml';
 // Imágenes del marcador por defecto: al empaquetar con esbuild se
 // copian a public/ y estas importaciones resuelven sus URLs, así el
 // marcador se ve (sin esto Leaflet buscaría las imágenes en una ruta
@@ -33,7 +34,10 @@ export function RouteMap({ latitude, longitude, title }: { latitude: number; lon
     // sufijo @2x (devuelve la misma tesela), así que pedir retina no
     // aporta nada.
     L.tileLayer(TILES, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(map);
-    L.marker([latitude, longitude]).addTo(map).bindPopup(title);
+    // bindPopup interpreta el string como HTML: el título de la
+    // ruta lo escribe un usuario, así que va escapado (sin esto,
+    // un título con <img onerror> sería XSS almacenado).
+    L.marker([latitude, longitude]).addTo(map).bindPopup(escapeHtml(title));
     return () => { map.remove(); };
   }, [latitude, longitude, title]);
 

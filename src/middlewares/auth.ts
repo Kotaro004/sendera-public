@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../lib/errors';
+import { prisma } from '../lib/prisma';
 import { verifyToken } from '../utils/jwt';
 
 export type AuthUser = {
@@ -17,19 +18,49 @@ declare global {
   }
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+/**
+ * Revalidación del JWT contra la BD (ITV de seguridad): además de
+ * la firma y la caducidad (máx. 24 h), el tokenVersion del token
+ * debe coincidir con el de la BD. Cambiar la contraseña, cambiar
+ * el rol o neutralizar una cuenta demo incrementa tokenVersion e
+ * invalida los tokens anteriores. El rol y el email que ve el
+ * resto de la app son los de la BD, no los del token. Los tokens
+ * sin tokenVersion (anteriores a este cambio) se rechazan.
+ * Devuelve null si el token no es válido por cualquier motivo de
+ * autenticación; un fallo de BD se propaga (500, no un falso 401).
+ */
+async function authenticate(token: string): Promise<AuthUser | null> {
+  let payload;
+  try {
+    payload = verifyToken(token);
+  } catch {
+    return null;
+  }
+  if (!Number.isInteger(payload.tokenVersion)) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, email: true, role: true, tokenVersion: true },
+  });
+  if (!user || user.tokenVersion !== payload.tokenVersion) return null;
+  return { id: user.id, email: user.email, role: user.role };
+}
+
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     next(new AppError(401, 'UNAUTHORIZED', 'Falta el token Bearer en Authorization'));
     return;
   }
-  const token = header.slice('Bearer '.length).trim();
   try {
-    const payload = verifyToken(token);
-    req.user = { id: payload.sub, email: payload.email, role: payload.role };
+    const user = await authenticate(header.slice('Bearer '.length).trim());
+    if (!user) {
+      next(new AppError(401, 'UNAUTHORIZED', 'Token inválido o caducado'));
+      return;
+    }
+    req.user = user;
     next();
-  } catch {
-    next(new AppError(401, 'UNAUTHORIZED', 'Token inválido o caducado'));
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -48,13 +79,13 @@ export function requireRole(...roles: string[]) {
 }
 
 /** Autenticación opcional: rellena req.user si hay token válido. */
-export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+export async function optionalAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.headers.authorization;
   if (header?.startsWith('Bearer ')) {
     try {
-      const payload = verifyToken(header.slice('Bearer '.length).trim());
-      req.user = { id: payload.sub, email: payload.email, role: payload.role };
-    } catch { /* token inválido: se trata como anónimo */ }
+      const user = await authenticate(header.slice('Bearer '.length).trim());
+      if (user) req.user = user;
+    } catch { /* fallo de BD: se trata como anónimo en lectura pública */ }
   }
   next();
 }

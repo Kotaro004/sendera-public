@@ -2,7 +2,7 @@ import { prisma } from '../../lib/prisma';
 import { PUBLIC_USER_SELECT } from '../../lib/username';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { paginatedResponse, type Pagination } from '../../lib/pagination';
-import { promoteWaitlist } from '../registrations/registrations.service';
+import { promoteWaitlist, publicPromoted } from '../registrations/registrations.service';
 import { cancelOpenProposals } from '../proposals/proposals.service';
 import type { CreateMeetupInput, UpdateMeetupInput } from './meetups.schemas';
 
@@ -56,7 +56,13 @@ export async function listMeetups(filters: MeetupFilters, pagination: Pagination
       include: {
         route: { select: { id: true, title: true, zone: true, difficulty: true } },
         organizer: { select: PUBLIC_USER_SELECT },
-        _count: { select: { registrations: true } },
+        // Conteo público: confirmadas + lista de espera; las
+        // canceladas no cuentan ni se exponen (ITV bloque 2).
+        _count: {
+          select: {
+            registrations: { where: { status: { in: ['CONFIRMADA', 'LISTA_ESPERA'] } } },
+          },
+        },
       },
     }),
     prisma.meetup.count({ where }),
@@ -94,36 +100,56 @@ export async function createMeetup(input: CreateMeetupInput, organizerId: string
   });
 }
 
-export async function getMeetupById(id: string) {
+/**
+ * Detalle de quedada (ITV bloque 2): la vista pública solo lleva
+ * asistentes CONFIRMADA (nombre/username/avatar) y conteos. Las
+ * inscripciones en lista de espera o canceladas solo las ve el
+ * organizador de la quedada, un ADMIN o la propia persona (su
+ * inscripción, para que el frontend sepa su estado). `viewer` es
+ * el usuario autenticado si lo hay (optionalAuth en la ruta).
+ */
+export async function getMeetupById(
+  id: string,
+  viewer?: { id: string; role: string } | null,
+) {
   const meetup = await prisma.meetup.findUnique({
     where: { id },
     include: {
       route: true,
       organizer: { select: PUBLIC_USER_SELECT },
       registrations: {
+        orderBy: { createdAt: 'asc' },
         select: {
           id: true,
           userId: true,
           status: true,
           attendanceConfirmed: true,
           createdAt: true,
-          // Lista pública de asistentes: solo el nombre, nunca el
-          // email (Fase 4). El email no se expone en el detalle.
+          // Nunca el email: solo campos públicos del usuario.
           user: { select: PUBLIC_USER_SELECT },
         },
       },
-      _count: { select: { registrations: true } },
     },
   });
   if (!meetup) {
     return null;
   }
+  const canSeeAll = !!viewer && (viewer.id === meetup.organizerId || viewer.role === 'ADMIN');
+  const registrations = canSeeAll
+    ? meetup.registrations
+    : meetup.registrations.filter(
+      (r) => r.status === 'CONFIRMADA' || (!!viewer && r.userId === viewer.id),
+    );
   // Lista pública de asistentes: inscritos CONFIRMADA con su nombre
   // y si confirmaron asistencia (Fase 4).
   const attendees = meetup.registrations
     .filter((r) => r.status === 'CONFIRMADA')
     .map((r) => ({ userId: r.userId, name: r.user.name, username: r.user.username, avatarUrl: r.user.avatarUrl, attendanceConfirmed: r.attendanceConfirmed }));
-  return { ...meetup, attendees };
+  const registrationCounts = {
+    confirmed: attendees.length,
+    waitlist: meetup.registrations.filter((r) => r.status === 'LISTA_ESPERA').length,
+  };
+  return { ...meetup, registrations, attendees, registrationCounts };
 }
 
 function assertCanManage(
@@ -175,9 +201,11 @@ export async function updateMeetup(
 
     await tx.meetup.update({ where: { id }, data });
 
-    // Al ampliar plazas se promociona la lista de espera. Se devuelve
-    // la lista de promocionados (con email) para notificarles por
-    // email y webhook desde el controlador, fuera de la transacción.
+    // Al ampliar plazas se promociona la lista de espera. Los
+    // emails de los promocionados van aparte
+    // (`promotedNotifications`, uso interno del controlador para
+    // avisarles); la respuesta API solo lleva la vista pública sin
+    // email ni nombre (ITV bloque 2).
     let promoted: Awaited<ReturnType<typeof promoteWaitlist>> = [];
     if (input.totalSpots !== undefined && input.totalSpots > meetup.totalSpots) {
       promoted = await promoteWaitlist(tx, id, input.totalSpots);
@@ -193,7 +221,7 @@ export async function updateMeetup(
     if (!result) {
       throw notFound('Quedada no encontrada');
     }
-    return { ...result, promoted };
+    return { ...result, promoted: publicPromoted(promoted), promotedNotifications: promoted };
   });
 }
 

@@ -45,6 +45,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
   let app: ReturnType<typeof import('../src/app')['createApp']>;
   let api: ReturnType<typeof request>;
   let seedDatabase: typeof import('../src/lib/seed')['seedDatabase'];
+  let neutralizeDemoAccounts: typeof import('../src/lib/demoAccounts')['neutralizeDemoAccounts'];
   let server: ReturnType<ReturnType<typeof import('express')>['listen']>;
   const testPrisma = new PrismaClient({ datasourceUrl: TEST_DATABASE_URL });
 
@@ -77,6 +78,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     // se crea al importar con DATABASE_URL ya apuntando a la BD de test.
     const seedModule = await import('../src/lib/seed');
     seedDatabase = seedModule.seedDatabase;
+    neutralizeDemoAccounts = (await import('../src/lib/demoAccounts')).neutralizeDemoAccounts;
     await new Promise<void>((resolve) => {
       server = app.listen(TEST_PORT, '127.0.0.1', () => resolve());
     });
@@ -128,7 +130,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     const user = await testPrisma.user.create({
       data: { name, email, passwordHash, role },
     });
-    const token = signToken({ sub: user.id, email: user.email, role: user.role });
+    const token = signToken({ sub: user.id, email: user.email, role: user.role, tokenVersion: user.tokenVersion });
     return { user: { id: user.id, role: user.role }, token };
   }
 
@@ -191,7 +193,8 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(cancel.body.status).toBe('CANCELADA');
     expect(cancel.body.promoted.map((p: { userId: string }) => p.userId)).toContain(b.user.id);
 
-    const detail = await api.get(`/meetups/${meetup.id}`);
+    // El detalle completo (canceladas y espera) lo ve el organizador.
+    const detail = await api.get(`/meetups/${meetup.id}`).set('Authorization', `Bearer ${org.token}`);
     const byUser = new Map(detail.body.registrations.map((r: { userId: string; status: string }) => [r.userId, r.status]));
     expect(byUser.get(a.user.id)).toBe('CANCELADA');
     expect(byUser.get(b.user.id)).toBe('CONFIRMADA');
@@ -306,7 +309,8 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     const cancelled = await api.post(`/meetups/${meetup.id}/cancel`).set('Authorization', `Bearer ${org.token}`);
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe('CANCELADA');
-    const after = await api.get(`/meetups/${meetup.id}`);
+    const after = await api.get(`/meetups/${meetup.id}`).set('Authorization', `Bearer ${org.token}`);
+    expect(after.body.registrations.length).toBeGreaterThan(0);
     expect(after.body.registrations.every((r: { status: string }) => r.status === 'CANCELADA')).toBe(true);
 
     // Ya cancelada, no se puede editar.
@@ -409,6 +413,44 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(await testPrisma.route.count()).toBe(7);
     expect(await testPrisma.meetup.count()).toBe(1);
     expect(await testPrisma.registration.count()).toBe(3);
+  });
+
+  it('neutralización de cuentas demo: contraseña aleatoria, sin borrar contenido, idempotente', async () => {
+    // Cuenta demo "anterior al arreglo": demoNeutralizedAt null y
+    // contraseña conocida por el test, con contenido propio.
+    const passwordHash = await bcrypt.hash('ClaveConocida123', 10);
+    const demo = await testPrisma.user.create({
+      data: { name: 'Admin Sendera', email: 'admin@sendera.test', passwordHash, role: 'ADMIN' },
+    });
+    const route = await testPrisma.route.create({
+      data: {
+        title: 'Ruta del admin demo', description: 'Contenido que debe sobrevivir.',
+        zone: 'Collserola', distanceKm: 5, elevationM: 100, durationMin: 60,
+        difficulty: 'FACIL', terrainType: 'Sendero', createdById: demo.id,
+      },
+    });
+    const tokenBefore = signToken({ sub: demo.id, email: demo.email, role: demo.role, tokenVersion: demo.tokenVersion });
+    expect((await api.get('/me').set('Authorization', `Bearer ${tokenBefore}`)).status).toBe(200);
+
+    expect(await neutralizeDemoAccounts()).toBe(1);
+
+    // Ya no se puede entrar con la contraseña anterior y el token
+    // emitido antes queda invalidado (tokenVersion+1).
+    const login = await api.post('/auth/login')
+      .send({ email: 'admin@sendera.test', password: 'ClaveConocida123' });
+    expect(login.status).toBe(401);
+    expect((await api.get('/me').set('Authorization', `Bearer ${tokenBefore}`)).status).toBe(401);
+
+    // Contenido y cuenta intactos; marca puesta.
+    const after = await testPrisma.user.findUnique({ where: { id: demo.id } });
+    expect(after?.demoNeutralizedAt).not.toBeNull();
+    expect(after?.tokenVersion).toBe(demo.tokenVersion + 1);
+    expect(await testPrisma.route.findUnique({ where: { id: route.id } })).not.toBeNull();
+
+    // Idempotente: segunda pasada no toca nada.
+    expect(await neutralizeDemoAccounts()).toBe(0);
+    const again = await testPrisma.user.findUnique({ where: { id: demo.id } });
+    expect(again?.passwordHash).toBe(after?.passwordHash);
   });
 
   it('búsqueda de texto en rutas y quedadas (Fase 3)', async () => {
@@ -586,7 +628,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     expect(ok.body.attendanceConfirmed).toBe(true);
 
     // La organizadora ve quién ha confirmado en el detalle.
-    const detail = await api.get(`/meetups/${meetup.id}`);
+    const detail = await api.get(`/meetups/${meetup.id}`).set('Authorization', `Bearer ${org.token}`);
     const byUser = new Map(detail.body.registrations.map((r: { userId: string; attendanceConfirmed: boolean }) => [r.userId, r.attendanceConfirmed]));
     expect(byUser.get(a.user.id)).toBe(true);
     expect(byUser.get(b.user.id)).toBe(false);
@@ -608,7 +650,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     await seedDatabase();
     const login = await api
       .post('/auth/login')
-      .send({ email: 'admin@sendera.test', password: 'seed-test-password-123' });
+      .send({ email: 'admin@sendera.test', password: process.env.SEED_PASSWORD as string });
     expect(login.status).toBe(200);
     const adminToken = login.body.token;
     expect(login.body.user.role).toBe('ADMIN');
@@ -660,7 +702,7 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     // Un PARTICIPANT recibe 403 en todo el panel.
     const userLogin = await api
       .post('/auth/login')
-      .send({ email: 'laia@sendera.test', password: 'seed-test-password-123' });
+      .send({ email: 'laia@sendera.test', password: process.env.SEED_PASSWORD as string });
     const userToken = userLogin.body.token;
     const forbiddenStats = await api.get('/admin/stats').set('Authorization', `Bearer ${userToken}`);
     expect(forbiddenStats.status).toBe(403);
@@ -845,14 +887,17 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
       .send({ currentPassword: 'Test12345!', newPassword: 'corta' });
     expect(short.status).toBe(400);
 
-    // Cambio correcto: el token actual sigue siendo válido.
+    // Cambio correcto: tokenVersion sube, el token anterior deja de
+    // valer y la respuesta trae un token nuevo para la sesión.
     const changed = await api
       .post('/auth/change-password')
       .set(auth)
       .send({ currentPassword: 'Test12345!', newPassword: 'NuevaClave123' });
     expect(changed.status).toBe(200);
     expect(changed.body.user.email).toBe('jordi@test.local');
-    expect((await api.get('/me').set(auth)).status).toBe(200);
+    expect(changed.body.token).toBeDefined();
+    expect((await api.get('/me').set(auth)).status).toBe(401);
+    expect((await api.get('/me').set('Authorization', `Bearer ${changed.body.token}`)).status).toBe(200);
 
     // La contraseña antigua ya no sirve; la nueva sí.
     const oldLogin = await api.post('/auth/login').send({ email: 'jordi@test.local', password: 'Test12345!' });
@@ -2312,6 +2357,10 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
     const other = await createUser('Pol Vila', 'pol-fotos@test.local');
     const route = await createRoute(org.token);
     const meetup = await createMeetup(org.token, route.id, 5);
+    // Solo sube fotos quien tiene plaza confirmada (ITV bloque 2).
+    const guestReg = await api.post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    expect(guestReg.body.status).toBe('CONFIRMADA');
 
     // PNG válido de 1x1.
     const png = Buffer.from(
@@ -2343,6 +2392,174 @@ describe.skipIf(!DB_AVAILABLE)('integración con PostgreSQL real', () => {
       .set('Authorization', `Bearer ${org.token}`);
     expect(deleted.status).toBe(200);
     expect((await api.get(`/meetups/${meetup.id}/photos`)).body).toHaveLength(0);
+  });
+
+  it('ITV bloque 2: promoción sin email y detalle público sin espera/canceladas', async () => {
+    const org = await createUser('Marta ITV2', 'marta-itv2@test.local', 'ORGANIZER');
+    const a = await createUser('Aina Confirmada', 'aina-itv2@test.local');
+    const b = await createUser('Bruno Espera', 'bruno-itv2@test.local');
+    const c = await createUser('Carla Espera', 'carla-itv2@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 1);
+    for (const u of [a, b, c]) {
+      await api.post(`/meetups/${meetup.id}/registrations`)
+        .set('Authorization', `Bearer ${u.token}`);
+    }
+
+    // Anónimo: solo la confirmada y conteos; ni nombres ni emails
+    // de la lista de espera.
+    const anon = await api.get(`/meetups/${meetup.id}`);
+    expect(anon.status).toBe(200);
+    expect(anon.body.registrations.map((r: { userId: string }) => r.userId)).toEqual([a.user.id]);
+    expect(anon.body.attendees.map((x: { userId: string }) => x.userId)).toEqual([a.user.id]);
+    expect(anon.body.registrationCounts).toEqual({ confirmed: 1, waitlist: 2 });
+    const anonJson = JSON.stringify(anon.body);
+    expect(anonJson).not.toContain('Bruno Espera');
+    expect(anonJson).not.toContain('Carla Espera');
+    expect(anonJson).not.toContain('@test.local');
+
+    // Bruno (en espera) ve su inscripción y la confirmada, no la de Carla.
+    const asWait = await api.get(`/meetups/${meetup.id}`)
+      .set('Authorization', `Bearer ${b.token}`);
+    expect(asWait.body.registrations.map((r: { userId: string }) => r.userId).sort())
+      .toEqual([a.user.id, b.user.id].sort());
+    expect(JSON.stringify(asWait.body)).not.toContain('Carla Espera');
+
+    // Aina cancela: Bruno promociona, pero la respuesta no lleva
+    // su email ni su nombre.
+    const cancel = await api.delete(`/meetups/${meetup.id}/registrations/me`)
+      .set('Authorization', `Bearer ${a.token}`);
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.promoted).toEqual([
+      expect.objectContaining({ userId: b.user.id, status: 'CONFIRMADA' }),
+    ]);
+    expect(cancel.body.promoted[0]).not.toHaveProperty('email');
+    expect(cancel.body.promoted[0]).not.toHaveProperty('name');
+    expect(JSON.stringify(cancel.body)).not.toContain('bruno-itv2@test.local');
+    expect(JSON.stringify(cancel.body)).not.toContain('Bruno Espera');
+
+    // Tras la cancelación, el anónimo ya no ve a Aina (cancelada).
+    const after = await api.get(`/meetups/${meetup.id}`);
+    expect(after.body.registrations.map((r: { userId: string }) => r.userId)).toEqual([b.user.id]);
+    expect(JSON.stringify(after.body)).not.toContain('Aina Confirmada');
+
+    // Ampliar plazas promociona a Carla, también sin email/nombre.
+    const edited = await api.patch(`/meetups/${meetup.id}`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .send({ totalSpots: 2 });
+    expect(edited.status).toBe(200);
+    expect(edited.body.promoted).toEqual([
+      expect.objectContaining({ userId: c.user.id, status: 'CONFIRMADA' }),
+    ]);
+    expect(JSON.stringify(edited.body)).not.toContain('carla-itv2@test.local');
+    expect(JSON.stringify(edited.body)).not.toContain('Carla Espera');
+    expect(edited.body).not.toHaveProperty('promotedNotifications');
+  });
+
+  it('ITV bloque 2: foto de quedada solo con plaza confirmada y sin EXIF', async () => {
+    const org = await createUser('Marta Fotos2', 'marta-fotos2@test.local', 'ORGANIZER');
+    const guest = await createUser('Laia Fotos2', 'laia-fotos2@test.local');
+    const waiter = await createUser('Pol Espera2', 'pol-espera2@test.local');
+    const outsider = await createUser('Joan Fuera2', 'joan-fuera2@test.local');
+    const route = await createRoute(org.token);
+    const meetup = await createMeetup(org.token, route.id, 1);
+    await api.post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${guest.token}`);
+    const wait = await api.post(`/meetups/${meetup.id}/registrations`)
+      .set('Authorization', `Bearer ${waiter.token}`);
+    expect(wait.body.status).toBe('LISTA_ESPERA');
+
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      'base64',
+    );
+    // Sin inscripción y en lista de espera: 403.
+    for (const u of [outsider, waiter]) {
+      const res = await api.post(`/meetups/${meetup.id}/photos`)
+        .set('Authorization', `Bearer ${u.token}`)
+        .attach('photo', png, { filename: 'cima.png', contentType: 'image/png' });
+      expect(res.status).toBe(403);
+    }
+    expect((await api.get(`/meetups/${meetup.id}/photos`)).body).toHaveLength(0);
+
+    // Confirmada sube un JPEG con EXIF/GPS: se guarda sin metadatos.
+    const segment = (marker: number, payload: Buffer) => {
+      const header = Buffer.alloc(4);
+      header[0] = 0xff; header[1] = marker;
+      header.writeUInt16BE(payload.length + 2, 2);
+      return Buffer.concat([header, payload]);
+    };
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8]),
+      segment(0xe0, Buffer.concat([
+        Buffer.from('JFIF\0', 'ascii'), Buffer.from([1, 1, 0, 0, 1, 0, 1, 0, 0]),
+      ])),
+      segment(0xe1, Buffer.from('Exif\0\0II*\0GPSLatitude 41.3874', 'ascii')),
+      segment(0xc0, Buffer.from([8, 0, 1, 0, 1, 1, 1, 0x11, 0])),
+      segment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
+      Buffer.from([0x11, 0xff, 0x00, 0x22]),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const up = await api.post(`/meetups/${meetup.id}/photos`)
+      .set('Authorization', `Bearer ${guest.token}`)
+      .attach('photo', jpeg, { filename: 'cima.jpg', contentType: 'image/jpeg' });
+    expect(up.status).toBe(201);
+    const stored = fs.readFileSync(
+      path.join(PROJECT_ROOT, 'public', 'uploads', path.basename(up.body.imageUrl)),
+    );
+    expect(stored.toString('latin1')).not.toContain('Exif');
+    expect(stored.toString('latin1')).not.toContain('GPSLatitude');
+    expect(stored.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    fs.unlinkSync(path.join(PROJECT_ROOT, 'public', 'uploads', path.basename(up.body.imageUrl)));
+
+    // La organizadora también puede subir sin inscripción.
+    const orgUp = await api.post(`/meetups/${meetup.id}/photos`)
+      .set('Authorization', `Bearer ${org.token}`)
+      .attach('photo', png, { filename: 'cima.png', contentType: 'image/png' });
+    expect(orgUp.status).toBe(201);
+    fs.unlinkSync(path.join(PROJECT_ROOT, 'public', 'uploads', path.basename(orgUp.body.imageUrl)));
+  });
+
+  it('ITV bloque 2: JSON malformado, búsqueda inválida y registro genérico', async () => {
+    // JSON malformado: 400 INVALID_JSON, no 500.
+    const malformed = await api.post('/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{esto no es json');
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error.code).toBe('INVALID_JSON');
+
+    // Parámetros de búsqueda/paginación inválidos: 400, no 500.
+    const badQueries = [
+      `/routes?q=${'x'.repeat(101)}`,
+      '/routes?difficulty=EXTREMA',
+      '/routes?page=abc',
+      '/routes?page=0',
+      '/routes?limit=101',
+      '/meetups?status=NO_EXISTE',
+      '/meetups?dateFrom=ayer',
+      '/meetups?dateFrom=2026-12-20&dateTo=2026-12-01',
+    ];
+    for (const url of badQueries) {
+      const res = await api.get(url);
+      expect(res.status, url).toBe(400);
+    }
+    // Y los válidos siguen funcionando.
+    expect((await api.get('/routes?q=collserola&page=1&limit=10')).status).toBe(200);
+    expect((await api.get('/meetups?status=ABIERTA&limit=10')).status).toBe(200);
+
+    // Registro duplicado: mensaje genérico sin revelar que el
+    // email ya existe (enumeración de correos).
+    const first = await api.post('/auth/register').send({
+      name: 'Núria ITV2', email: 'nuria-itv2@test.local', password: 'Test12345!',
+    });
+    expect(first.status).toBe(201);
+    const duplicate = await api.post('/auth/register').send({
+      name: 'Otra Persona', email: 'nuria-itv2@test.local', password: 'Test12345!',
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('REGISTRATION_FAILED');
+    expect(duplicate.body.error.message).not.toContain('Ya existe');
+    expect(duplicate.body.error.message).toContain('Si ya tienes cuenta, inicia sesión');
   });
 
   it('rate limiting en /auth', async () => {

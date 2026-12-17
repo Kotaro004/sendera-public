@@ -58,7 +58,11 @@ export interface Meetup {
   // Descripción en catalán (v0.6.0); null si la quedada no la tiene.
   descriptionCa?: string | null;
   status: 'ABIERTA' | 'COMPLETA' | 'CANCELADA'; cancelCutoffHours: number; organizerId: string;
-  organizer: PublicUser; route: Route; registrations: Registration[];
+  organizer: PublicUser; route: Route;
+  // Solo confirmadas (+ la propia si estás en espera/cancelada);
+  // organizador/admin reciben todas. La espera ajena va en conteo.
+  registrations: Registration[];
+  registrationCounts?: { confirmed: number; waitlist: number };
   attendees: { userId: string; name: string; username?: string | null; avatarUrl?: string | null; attendanceConfirmed: boolean }[];
 }
 export interface Page<T> { data: T[]; page: number; total: number; totalPages: number }

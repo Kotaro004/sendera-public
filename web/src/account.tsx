@@ -45,7 +45,7 @@ type Notice = { id: string; title: string; message: string; titleCa?: string | n
 type MyReg = { id: string; status: RegStatus; meetup: Meetup };
 
 export function Account() {
-  const { user, signOut, updateUser } = useApp();
+  const { user, signOut, updateUser, signIn } = useApp();
   const { busy, run } = useAction();
   const [page, setPage] = useState(1);
   const regs = useLoad(() => api<Page<MyReg>>(`/me/registrations?limit=10&page=${page}`), [page]);
@@ -156,7 +156,7 @@ export function Account() {
           <summary>{tr("Cambiar contraseña")}</summary>
           <form className="stack" onSubmit={(e) => {
             const form = e.currentTarget; const v = formValues(e);
-            run(async () => { await api('/auth/change-password', 'POST', v); form.reset(); return tr("Contraseña cambiada."); });
+            run(async () => { const res = await api<{ token: string; user: User }>('/auth/change-password', 'POST', v); signIn(res.token, res.user); form.reset(); return tr("Contraseña cambiada."); });
           }}>
             <Field label={tr("Contraseña actual")}><input name="currentPassword" type="password" required autoComplete="current-password" /></Field>
             <Field label={tr("Contraseña nueva (mínimo 8)")}><input name="newPassword" type="password" required minLength={8} autoComplete="new-password" /></Field>

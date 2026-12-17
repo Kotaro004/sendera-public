@@ -60,6 +60,16 @@ model User {
   bio           String?
   email         String         @unique
   passwordHash  String
+  // Versión de token (ITV de seguridad): va en el JWT y el
+  // middleware de auth la compara con la BD en cada petición.
+  // Sube al cambiar la contraseña, al cambiar el rol y al
+  // neutralizar una cuenta demo, invalidando los JWT anteriores.
+  tokenVersion  Int            @default(0)
+  // Marca de neutralización de cuentas demo del seed: null en
+  // cuentas anteriores al arreglo (se neutralizan al arrancar,
+  // ver src/lib/demoAccounts.ts); el seed la pone al crearlas con
+  // SEED_PASSWORD. En cuentas normales queda siempre null.
+  demoNeutralizedAt DateTime?
   role          Role           @default(PARTICIPANT)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt

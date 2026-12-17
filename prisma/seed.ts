@@ -9,9 +9,9 @@
  *   # o: npx tsx prisma/seed.ts
  *   # o: npx prisma migrate reset (lo ejecuta solo al final)
  *
- * Contraseña de los usuarios de seed: sale de la variable de entorno
+ * Contraseña de los usuarios de seed: la de la variable de entorno
  * `SEED_PASSWORD` (mínimo 12 caracteres, ver src/lib/seed.ts).
- * Sin ella el seed no se ejecuta. En local va en `.env`.
+ * No hay ninguna contraseña por defecto en el código.
  */
 import 'dotenv/config';
 import { seedDatabase } from '../src/lib/seed';

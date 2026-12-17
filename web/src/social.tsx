@@ -67,7 +67,7 @@ export function Comments({ kind, id }: { kind: 'meetups' | 'routes'; id: string 
 }
 
 /** Galería de fotos de la quedada, subidas por la gente. */
-export function MeetupPhotos({ meetupId, organizerId }: { meetupId: string; organizerId: string }) {
+export function MeetupPhotos({ meetupId, organizerId, canUpload }: { meetupId: string; organizerId: string; canUpload: boolean }) {
   const { user } = useApp();
   const { busy, run } = useAction();
   const list = useLoad(() => api<MeetupPhoto[]>(`/meetups/${meetupId}/photos`), [meetupId]);
@@ -100,7 +100,9 @@ export function MeetupPhotos({ meetupId, organizerId }: { meetupId: string; orga
           )}
         </>
       )}
-      {user ? (
+      {user && !canUpload ? (
+        <p className="muted">{tr('Solo quien tiene plaza confirmada en la quedada puede subir fotos.')}</p>
+      ) : user ? (
         <form className="stack" onSubmit={(e) => {
           e.preventDefault(); const form = e.currentTarget;
           run(async () => {

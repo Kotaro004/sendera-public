@@ -1,21 +1,16 @@
 import fs from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
 import { badRequest, notFound } from '../../lib/errors';
-import { parsePagination } from '../../lib/pagination';
+import { parseQuery, routeSearchQuerySchema, toPagination } from '../../lib/pagination';
 import * as routesService from './routes.service';
 import { createPhotoSchema } from './routes.schemas';
 import { verifyUploadedImage } from '../../middlewares/upload';
 
 export async function listRoutesHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const routes = await routesService.listRoutes(
-      {
-        zone: typeof req.query.zone === 'string' ? req.query.zone : undefined,
-        difficulty: typeof req.query.difficulty === 'string' ? req.query.difficulty : undefined,
-        q: typeof req.query.q === 'string' && req.query.q.trim() !== '' ? req.query.q.trim() : undefined,
-      },
-      parsePagination(req.query as Record<string, unknown>),
-    );
+    const { page, limit, ...filters } =
+      parseQuery(routeSearchQuerySchema, req.query as Record<string, unknown>);
+    const routes = await routesService.listRoutes(filters, toPagination({ page, limit }));
     res.json(routes);
   } catch (err) {
     next(err);

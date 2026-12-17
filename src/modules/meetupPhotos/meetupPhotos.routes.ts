@@ -28,7 +28,7 @@ meetupPhotosRouter.post(
       await verifyUploadedImage(req.file);
       const caption = typeof req.body.caption === 'string' ? req.body.caption.slice(0, 200) : undefined;
       const photo = await photosService.addMeetupPhoto(
-        req.params.id, req.user.id, `/uploads/${req.file.filename}`, caption,
+        req.params.id, req.user, `/uploads/${req.file.filename}`, caption,
       );
       res.status(201).json(photo);
     } catch (err) {

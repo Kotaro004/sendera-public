@@ -37,8 +37,8 @@ services:
       - key: SEED_PASSWORD
         # Contraseña de las cuentas demo del seed (mínimo 12 caracteres).
         # Render genera un valor aleatorio al crear el servicio; se
-        # consulta en el panel → Environment. Sin ella el seed no se
-        # ejecuta y no hay ninguna contraseña por defecto en el código.
+        # consulta en el panel -> Environment. No hay ninguna
+        # contraseña por defecto en el código.
         generateValue: true
       - key: SEED_ON_BOOT
         # Siembra los datos de demo solo si la BD está vacía (0 usuarios).

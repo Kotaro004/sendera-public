@@ -245,11 +245,11 @@ npm run db:seed
 Crea 5 usuarios (Marta ORGANIZER; admin@sendera.test ADMIN; Jordi,
 Laia y Pol PARTICIPANT), 7 rutas y 1 quedada en Collserola
 con 2 plazas (Jordi y Laia CONFIRMADA, Pol en LISTA_ESPERA).
-La contraseña de todos los usuarios de demo sale de la variable de
-entorno `SEED_PASSWORD` (mínimo 12 caracteres, ver `.env.example`):
-sin ella el seed no se ejecuta y no hay ninguna contraseña por
-defecto en el código. En producción, `render.yaml` la genera con
-`generateValue` y se consulta en el panel de Render → Environment.
+Contraseña de todos: la de la variable de entorno `SEED_PASSWORD`
+(mínimo 12 caracteres, ver `.env.example`). No hay ninguna contraseña
+por defecto en el código: sin `SEED_PASSWORD` el seed no se ejecuta
+(en producción, si falta, las cuentas se crean con una contraseña
+aleatoria que nadie conoce).
 Las 7 rutas son: Collserola Tibidabo–Vallvidrera, Montserrat Sant
 Jeroni, Montseny Turó de l'Home y 4 rutas reales de Wikiloc
 (Garraf–Vallcarca–Sitges, La Mola por el Camí dels Monjos en Sant
@@ -269,6 +269,19 @@ El seed es idempotente: se puede ejecutar tantas veces como se quiera.
 `npx prisma migrate reset` lo ejecuta solo al final.
 La lógica está en `src/lib/seed.ts` y `prisma/seed.ts` es solo el
 envoltorio para ejecutarlo a mano.
+
+**Neutralización de cuentas demo (ITV de seguridad):** las cuentas
+`@sendera.test` creadas antes de este arreglo tenían una contraseña
+pública. Al arrancar el servidor —siempre, no solo con
+`SEED_ON_BOOT`— `neutralizeDemoAccounts()` (`src/lib/demoAccounts.ts`)
+les pone una contraseña aleatoria desconocida, incrementa su
+`tokenVersion` (invalida sus JWT) y rellena `demoNeutralizedAt`, sin
+borrar su contenido. Es idempotente y cubre también
+`admin@sendera.test` si existe. Las cuentas creadas después por el
+seed llevan la marca puesta (su contraseña sale de `SEED_PASSWORD`),
+así que no se neutralizan. Para recuperar acceso a una cuenta demo
+neutralizada hay que ponerle una contraseña nueva directamente en la
+BD o volver a sembrar (el seed borra y recrea los datos de demo).
 
 **Siembra automática al arrancar:** si `SEED_ON_BOOT=true` y la base
 de datos está vacía (0 usuarios), el servidor siembra los datos de
@@ -598,7 +611,7 @@ Ver `.env.example`. Obligatorias:
 - `JWT_SECRET` — secreto largo y aleatorio. Sin valor por defecto.
   En producción (`NODE_ENV=production`) debe tener al menos 32
   caracteres y no ser un valor débil conocido, o el servidor no arranca.
-- `JWT_EXPIRES_IN` — por defecto `7d`
+- `JWT_EXPIRES_IN` — por defecto `24h`; valores mayores se recortan a `24h` (ITV de seguridad)
 - `PORT` — por defecto `3000`
 - `NODE_ENV` — `development` / `production`
 
@@ -618,6 +631,11 @@ Opcionales:
 - `SEED_ON_BOOT` — `true` siembra los datos de demo al arrancar
   (solo si la BD está vacía). En Render va en `true` porque el plan
   Free no tiene Shell; en local, `false`.
+- `SEED_PASSWORD` — contraseña de las cuentas demo del seed (mínimo
+  12 caracteres). Obligatoria para sembrar en local; en Render la
+  genera `render.yaml` (`generateValue`) y se consulta en el panel.
+  Sin ella no hay contraseña por defecto: en producción las cuentas
+  demo se crean con una aleatoria desconocida.
 - `RATE_LIMIT_AUTH_MAX` — peticiones por ventana en `/auth`
   (por defecto `30`)
 - `RATE_LIMIT_AUTH_WINDOW_MS` — ventana del rate limiting en ms
@@ -636,7 +654,7 @@ Base: `http://localhost:3000`
 | GET | `/docs` | — | Página HTML con enlaces a la documentación (Fase 4) |
 | POST | `/auth/register` | — | Registro. Body: `name`, `email`, `password`, `role?` (`PARTICIPANT` o `ORGANIZER`) |
 | POST | `/auth/login` | — | Login. Devuelve `{ user, token }` |
-| POST | `/auth/change-password` | Bearer | Cambiar mi contraseña. Body: `currentPassword`, `newPassword` (mín. 8). El token actual sigue válido (Fase 4) |
+| POST | `/auth/change-password` | Bearer | Cambiar mi contraseña. Body: `currentPassword`, `newPassword` (mín. 8). Invalida todos los tokens anteriores y devuelve `{ user, token }` con un token nuevo |
 | GET | `/routes` | — | Listar rutas, paginado. Filtros: `?q=&zone=&difficulty=&page=&limit=`. Devuelve `{ data, page, limit, total, totalPages }` |
 | GET | `/routes/:id` | — | Una ruta, con sus quedadas, `averageRating`, `coverImageUrl`, coordenadas de inicio (`latitude`, `longitude`) y guía (`guide`, null si no las tiene) (Fase 5), métricas (`driveKm`, `driveMinutes`, `transitMinutes`/`transitNote`, `fuelCostEur`, `foodInfo`, `trailStatus`/`trailStatusNote`, con sus versiones `Ca`) y galería `photos` (v0.8.0) |
 | POST | `/routes` | Bearer + `ORGANIZER`/`ADMIN` | Crear ruta. Campos opcionales (Fase 5): `latitude` (-90..90), `longitude` (-180..180) y `guide` (máx. 20000 caracteres). Campos opcionales (v0.8.0): `driveKm` (> 0), `driveMinutes` (> 0), `transitMinutes` (> 0), `transitNote`/`transitNoteCa` (máx. 1000), `fuelCostEur` (>= 0), `foodInfo`/`foodInfoCa` (máx. 2000), `trailStatus` (`ABIERTO`/`PRECAUCION`/`CERRADO`), `trailStatusNote`/`trailStatusNoteCa` (máx. 1000) |
@@ -855,8 +873,21 @@ sendera/
   no parsea, el servidor falla al arrancar para que el error no pase
   desapercibido). Cualquier endpoint nuevo debe añadirse también
   aquí.
-- **Roles en el JWT:** el token lleva `sub`, `email` y `role`.
-  El middleware `requireRole` protege la creación de rutas y quedadas.
+- **Roles en el JWT:** el token lleva `sub`, `email`, `role` y
+  `tokenVersion`, y caduca como máximo a las 24 h. El middleware de
+  auth revalida `tokenVersion` contra la BD en cada petición (y usa
+  el rol de la BD): cambiar la contraseña o el rol lo incrementa e
+  invalida los tokens anteriores. El middleware `requireRole`
+  protege la creación de rutas y quedadas.
+- **CORS y proxy:** CORS solo para el mismo origen (y localhost en
+  desarrollo); `trust proxy` (1 salto) solo en producción/Render,
+  para que el rate limiting use la IP real sin aceptar
+  `X-Forwarded-For` de cualquiera.
+- **URL de foto estricta:** solo `/uploads/<nombre-seguro>` o https
+  de Wikimedia Commons (`upload`/`thumb.wikimedia.org`); el borrado
+  de archivos resuelve siempre dentro de `public/uploads/`
+  (`src/lib/photoUrl.ts`), así un valor con traversal guardado en la
+  BD no puede borrar fuera.
 - **Contraseñas nunca en claro:** solo se guarda `passwordHash`
   (bcrypt, 10 rondas). Las respuestas de auth nunca devuelven el hash.
 - **Validación en el borde:** Zod en `validateBody`, antes del

@@ -1,9 +1,9 @@
 # Desplegar Sendera
 
 Sendera está desplegada en producción en https://sendera-q61e.onrender.com
-(Render, plan free, web + PostgreSQL). Esta guía explica cómo volver a
-desplegarla o desplegarla en otro host desde el repo público
-Kotaro004/sendera-public.
+(Render, plan free, web + PostgreSQL) desde el repo público
+Kotaro004/sendera-public. Esta guía explica cómo volver a
+desplegarla o desplegarla en otro host.
 
 ## Variables de entorno (producción)
 
@@ -14,7 +14,8 @@ Kotaro004/sendera-public.
 | `NODE_ENV` | Sí | `production` |
 | `PORT` | No | La pone el host (Render la inyecta). Por defecto `3000` |
 | `SEED_ON_BOOT` | No | `true` siembra los datos de demo al arrancar, **solo si la BD está vacía (0 usuarios)**. Por defecto `false`. En Render va en `true` (ver `render.yaml`); en local, déjalo en `false` y usa `npm run db:seed` |
-| `SEED_PASSWORD` | Sí, para sembrar | Contraseña de las cuentas demo (mínimo 12 caracteres). Sin ella el seed no se ejecuta y no hay ninguna contraseña por defecto. En Render se genera con `generateValue` (ver `render.yaml`) y se consulta en el panel → Environment. En local va en `.env`. |
+| `SEED_PASSWORD` | Sí, para sembrar | Contraseña de las cuentas demo (mínimo 12 caracteres). No hay ninguna contraseña por defecto en el código: sin ella, en producción las cuentas demo se crean con una contraseña aleatoria desconocida. En Render se genera con `generateValue` (ver `render.yaml`) y se consulta en el panel → Environment. En local va en `.env` |
+| `JWT_EXPIRES_IN` | No | Vigencia del JWT. Por defecto `24h` y cualquier valor mayor se recorta a `24h` |
 | `HOOKRELAY_URL` | No | URL de HookRelay para webhooks de inscripciones/quedadas. Si no está, no se emite nada |
 
 Nunca subas un `.env` real al repo. Las variables se ponen en el
@@ -27,7 +28,7 @@ panel del host (Render → Environment).
    [`render.yaml`](render.yaml) y crea dos cosas:
    - Servicio web `sendera` (plan free, Node): build `npm install --include=dev && npx prisma generate && npm run build && npm run build:web`, start `npm run start:prod`. El paso `npm run build:web` compila el frontend React (`web/src` → `public/`) en cada despliegue; sin él, Render serviría el bundle versionado. **Ojo:** el Build Command del panel de Render se editó a mano una vez y puede no seguir a `render.yaml`; tras este cambio, comprueba en el panel que el Build Command incluye `npm run build:web` y actualízalo a mano si no.
    - Base de datos PostgreSQL `sendera-db` (plan free), con `DATABASE_URL` enlazada automáticamente.
-3. `JWT_SECRET` se genera solo en el primer despliegue (`generateValue`).
+3. `JWT_SECRET` y `SEED_PASSWORD` se generan solos en el primer despliegue (`generateValue`); `SEED_PASSWORD` se consulta en el panel → Environment.
 4. El arranque aplica las migraciones (`prisma migrate deploy`) y
    comprueba `GET /health` como health check.
 5. Abre la URL que te dé Render y comprueba `/health` → `{"status":"ok",...}`.
@@ -79,17 +80,23 @@ npm run db:seed
 # o apuntando a otra BD: DATABASE_URL="<otra>" JWT_SECRET="<secreto>" npm run db:seed
 ```
 
-Crea 5 cuentas de demo (la contraseña de todas es `SEED_PASSWORD` —
-consulta su valor en el panel de Render → Environment o en tu `.env`
-local; **nunca hay una contraseña pública por defecto**):
+Crea 5 cuentas de demo (contraseña de todas: la de `SEED_PASSWORD`,
+nunca se imprime):
 
 - `marta@sendera.test` — ORGANIZER
 - `admin@sendera.test` — ADMIN
 - `jordi@sendera.test`, `laia@sendera.test`, `pol@sendera.test` — PARTICIPANT
 
-Y 7 rutas (Collserola, Montserrat, Montseny, Garraf, Sant Llorenç del
-Munt) más una quedada en Collserola con 2 plazas (Jordi y Laia
+Y 7 rutas más una quedada en Collserola con 2 plazas (Jordi y Laia
 confirmadas, Pol en lista de espera).
+
+**Cuentas demo anteriores (ITV de seguridad):** si la BD ya tenía las
+cuentas `@sendera.test` creadas con la antigua contraseña pública, al
+arrancar el servidor se neutralizan automáticamente (contraseña
+aleatoria desconocida, sesiones invalidadas, contenido intacto; ver
+`src/lib/demoAccounts.ts`). No hace falta hacer nada a mano, pero
+tampoco se podrá entrar con esas cuentas hasta ponerles una
+contraseña nueva en la BD o volver a sembrar.
 
 ## Notas del plan free de Render
 

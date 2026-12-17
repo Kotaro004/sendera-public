@@ -93,7 +93,7 @@ export function RouteList() {
       )}
       <form className="filters two" role="search" onSubmit={(e) => set({ q: formValues(e).q.trim() })}>
         <div className="search">
-          <input name="q" type="search" placeholder={tr("Nombre, zona o descripción")} aria-label={tr("Buscar rutas")} />
+          <input name="q" type="search" maxLength={100} placeholder={tr("Nombre, zona o descripción")} aria-label={tr("Buscar rutas")} />
           <button className="btn" aria-label={tr("Buscar")}><LuSearch aria-hidden="true" /></button>
         </div>
         <select aria-label={tr("Dificultad")} value={filters.difficulty} onChange={(e) => set({ difficulty: e.target.value })}><option value="">{tr("Cualquier nivel")}</option>{levels()}</select>

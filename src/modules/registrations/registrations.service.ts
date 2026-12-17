@@ -5,6 +5,25 @@ import { paginatedResponse, type Pagination } from '../../lib/pagination';
 import { createPromotionNotification } from '../notifications/notifications.service';
 import { handleVoterCancellation } from '../proposals/proposals.service';
 
+/**
+ * Promocionado de lista de espera, uso INTERNO: lleva el email solo
+ * para que el controlador le envíe el aviso fuera de la transacción.
+ * Nunca se devuelve tal cual en una respuesta API (ITV bloque 2:
+ * quien cancela o amplía plazas no debe ver el email ni el nombre
+ * de quien sube de la lista de espera). Para la API, publicPromoted.
+ */
+export type PromotedInternal = {
+  id: string;
+  userId: string;
+  status: string;
+  email?: string;
+};
+
+/** Vista pública de un promocionado: id, userId y estado. Nada más. */
+export function publicPromoted(promoted: PromotedInternal[]) {
+  return promoted.map((p) => ({ id: p.id, userId: p.userId, status: p.status }));
+}
+
 type MeetupRow = {
   id: string;
   totalSpots: number;
@@ -91,15 +110,14 @@ export async function promoteWaitlist(
   const userIds = [...new Set(promoted.map((p) => p.userId))];
   const users = await tx.user.findMany({
     where: { id: { in: userIds } },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true },
   });
   const byId = new Map(users.map((u) => [u.id, u]));
-  return promoted.map((p) => ({
+  return promoted.map((p): PromotedInternal => ({
     id: p.id,
     userId: p.userId,
     status: p.status,
     email: byId.get(p.userId)?.email,
-    name: byId.get(p.userId)?.name,
   }));
 }
 
@@ -189,9 +207,13 @@ export async function cancelRegistration(meetupId: string, userId: string) {
     await handleVoterCancellation(tx, meetupId, userId);
     return { cancelled, promoted };
   });
+  // `promoted` es la vista pública (sin email ni nombre);
+  // `promotedNotifications` es interno, solo para que el
+  // controlador avise por email/webhook: no va en la respuesta.
   return {
     ...result.cancelled,
-    promoted: result.promoted.map((r) => ({ id: r.id, userId: r.userId, status: r.status, email: r.email })),
+    promoted: publicPromoted(result.promoted),
+    promotedNotifications: result.promoted,
   };
 }
 
@@ -220,14 +242,6 @@ export async function confirmAttendance(meetupId: string, userId: string) {
   return prisma.registration.update({
     where: { id: registration.id },
     data: { attendanceConfirmed: true },
-  });
-}
-
-export async function listRegistrationsForMeetup(meetupId: string) {
-  return prisma.registration.findMany({
-    where: { meetupId },
-    orderBy: { createdAt: 'asc' },
-    include: { user: { select: { id: true, name: true, email: true } } },
   });
 }
 

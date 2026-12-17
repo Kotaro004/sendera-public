@@ -18,7 +18,7 @@ function availability(m: Meetup): { text: string; tone: string } {
   const free = m.totalSpots - m.attendees.length;
   if (m.status !== 'ABIERTA') return { text: tr("Inscripción cerrada"), tone: 'off' };
   if (free <= 0) {
-    const waiting = m.registrations.filter((r) => r.status === 'LISTA_ESPERA').length;
+    const waiting = m.registrationCounts?.waitlist ?? 0;
     return { text: waiting ? `${tr('Completa · ')}${waiting} ${tr('en espera')}` : tr("Completa · lista de espera"), tone: 'full' };
   }
   return { text: free === 1 ? tr("Queda 1 plaza") : `${tr('Quedan')} ${free} ${tr('plazas')}`, tone: free <= 2 ? 'few' : 'free' };
@@ -127,7 +127,7 @@ export function MeetupList() {
       <Hero />
       <form className="filters" role="search" onSubmit={(e) => set({ q: formValues(e).q.trim() })}>
         <div className="search">
-          <input name="q" type="search" placeholder={tr("Ruta o punto de encuentro")} aria-label={tr("Buscar quedadas")} />
+          <input name="q" type="search" maxLength={100} placeholder={tr("Ruta o punto de encuentro")} aria-label={tr("Buscar quedadas")} />
           <button className="btn" aria-label={tr("Buscar")}><LuSearch aria-hidden="true" /></button>
         </div>
         <select aria-label={tr("Zona")} value={filters.zone} onChange={(e) => set({ zone: e.target.value })}>
@@ -346,7 +346,7 @@ export function MeetupDetail({ id }: { id: string }) {
           </ul>
         ) : <p className="muted">{tr("Aún no se ha apuntado nadie.")}</p>}
       </section>
-      <MeetupPhotos meetupId={id} organizerId={m.organizerId} />
+      <MeetupPhotos meetupId={id} organizerId={m.organizerId} canUpload={manages || mine?.status === 'CONFIRMADA'} />
       <Comments kind="meetups" id={id} />
       {user && (mine || manages) && (
         <Proposals meetupId={id} dateTime={m.dateTime} mine={mine} manages={manages} live={live} reloadMeetup={reload} />
